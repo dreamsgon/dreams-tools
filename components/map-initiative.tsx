@@ -1,19 +1,26 @@
 "use client";
 import {useRef,useState} from 'react';
+import {ChevronLeft,ChevronRight,EyeOff} from 'lucide-react';
 import type {Scene,Workspace} from '@/lib/model';
 import {api} from '@/lib/api';
 import {mapDiscordMessage} from '@/lib/map-discord-message';
-import {advanceInitiative,getCurrentInitiativeEntry,getInitiativeEntries,getInitiativeRound} from '@/lib/initiative-tracker';
+import {advanceInitiative,getCurrentInitiativeEntry,getInitiativeEntries,getInitiativeRound,isInitiativeEntryActive} from '@/lib/initiative-tracker';
+import {sceneInitials} from '@/lib/token-initials';
+import TokenFace from './token-face';
 import './map-initiative.css';
-export function InitiativeField({value,label,onCommit}:{value:number|null|undefined;label:string;onCommit:(value:number|null)=>void}){
+export function InitiativeField({value,label,onCommit,className}:{value:number|null|undefined;label:string;onCommit:(value:number|null)=>void;className?:string}){
  const [draft,setDraft]=useState<string|null>(null);
- return <input style={{width:82,minWidth:0,flexShrink:0}} title={label} placeholder="—" aria-label={label} inputMode="decimal" value={draft??value??''} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}} onBlur={()=>{if(draft===null)return;const n=draft.trim()===''?null:Number(draft);if(n===null||(Number.isFinite(n)&&Math.abs(n)<=1000000))onCommit(n);setDraft(null);}}/>;
+ return <input className={className} style={className?undefined:{width:82,minWidth:0,flexShrink:0}} title={label} placeholder="—" aria-label={label} inputMode="decimal" value={draft??value??''} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}} onBlur={()=>{if(draft===null)return;const n=draft.trim()===''?null:Number(draft);if(n===null||(Number.isFinite(n)&&Math.abs(n)<=1000000))onCommit(n);setDraft(null);}}/>;
 }
-export default function MapInitiative({workspace,scene,campaignId,update,save}:{workspace?:Workspace;scene:Scene;campaignId:string|null;update:(change:(scene:Scene)=>void)=>void;save?:()=>void|Promise<unknown>}){
+export default function MapInitiative({workspace,scene,campaignId,update,save,onSelect}:{workspace?:Workspace;scene:Scene;campaignId:string|null;update:(change:(scene:Scene)=>void)=>void;save?:()=>void|Promise<unknown>;onSelect?:(tokenId:string)=>void}){
  const [status,setStatus]=useState(''),[posting,setPosting]=useState(false);
  const sending=useRef(false);
- const current=getCurrentInitiativeEntry(scene),round=getInitiativeRound(scene);
- const eligible=getInitiativeEntries(scene).some(entry=>entry.initiative!==null&&entry.tokens.some(token=>!token.skipInitiative));
+ const entries=getInitiativeEntries(scene),current=getCurrentInitiativeEntry(scene),round=getInitiativeRound(scene);
+ const rolled=entries.filter(e=>e.initiative!==null),unrolled=entries.filter(e=>e.initiative===null);
+ const active=entries.filter(isInitiativeEntryActive),eligible=active.length>0;
+ const at=current?active.findIndex(e=>e.id===current.id):-1;
+ const next=at>=0&&active.length>1?active[(at+1)%active.length]:null;
+ const initials=sceneInitials(scene.tokens.filter(t=>!t.pieceOf));
  let preview='Set initiative for at least one visible token.';
  if(workspace&&campaignId){try{preview=mapDiscordMessage(workspace,{kind:'initiative',sceneId:scene.id,campaignId}).content;}catch(error){preview=(error as Error).message;}}
  async function send(action:'post'|'update',direction?:-1|1){
@@ -26,9 +33,30 @@ export default function MapInitiative({workspace,scene,campaignId,update,save}:{
    setStatus(action==='update'?'Initiative message updated in Discord.':'Initiative posted to Discord.');
   }catch(e){setStatus((e as Error).message);}finally{sending.current=false;setPosting(false);}
  }
-
+ const names=(entry:typeof entries[number])=>entry.tokens.map(t=>t.name||'Unnamed token').join(', ');
  return <section className="map-initiative" aria-label="Initiative tracker">
-  <div className="initiative-turn-bar"><strong>Round {round}</strong><span aria-live="polite">Current: {current?`${current.label} (${current.initiative??'—'})`:'No active turn'}</span><div className="initiative-actions"><button type="button" disabled={!eligible||posting} onClick={()=>void send('update',-1)}>Previous</button><button type="button" disabled={!eligible||posting} onClick={()=>void send('update',1)}>Next</button></div></div>
+  <div className="initiative-turn-bar">
+   <div className="initiative-round"><small>Round</small><strong>{round}</strong></div>
+   <div className="initiative-now" aria-live="polite"><small>{current?'Now':'Turn'}</small><strong>{current?current.label:'Not started'}</strong>{next&&<small className="initiative-next">Next: {next.label}</small>}</div>
+   <div className="initiative-actions">
+    <button type="button" aria-label="Previous turn" title="Previous turn" disabled={!eligible||posting||!current} onClick={()=>void send('update',-1)}><ChevronLeft size={16} aria-hidden="true"/></button>
+    <button type="button" className="primary" disabled={!eligible||posting} onClick={()=>void send('update',1)}>{current?'Next':'Start'}<ChevronRight size={16} aria-hidden="true"/></button>
+   </div>
+  </div>
+  {rolled.length>0?<ol className="initiative-order" aria-label="Turn order">
+   {rolled.map(entry=>{const isCurrent=current?.id===entry.id,skipped=!isInitiativeEntryActive(entry),lead=entry.tokens[0],group=entry.tokens.length>1||entry.id.startsWith('group:');
+    const body=<>
+     <span className="initiative-order-value">{entry.initiative}</span>
+     {workspace&&<span className="initiative-order-faces">{entry.tokens.slice(0,3).map(t=><TokenFace key={t.id} token={t} workspace={workspace} campaignId={campaignId} initials={initials.get(t.id)??''} size={24}/>)}</span>}
+     <span className="initiative-order-name"><strong>{entry.label||'Unnamed token'}</strong>{group&&<small>{names(entry)}</small>}</span>
+     {entry.tokens.every(t=>t.hidden)&&<EyeOff size={14} aria-label="Hidden from players" className="initiative-order-hidden"/>}
+     {skipped&&<span className="initiative-order-tag">Skip</span>}
+    </>;
+    return <li key={entry.id} className={`initiative-order-row${isCurrent?' is-current':''}${skipped?' is-skipped':''}`} aria-current={isCurrent?'step':undefined}>
+     {onSelect?<button type="button" className="initiative-order-button" title={`Select ${lead.name||'token'}`} onClick={()=>onSelect(lead.id)}>{body}</button>:<div className="initiative-order-button">{body}</div>}
+    </li>;})}
+  </ol>:<p className="initiative-empty">Type a roll in a token&rsquo;s Init box and it joins the turn order here.</p>}
+  {unrolled.length>0&&rolled.length>0&&<p className="initiative-unrolled"><span>No roll yet:</span> {unrolled.map(e=>e.label||'Unnamed token').join(', ')}</p>}
   <details><summary>Post to Discord</summary>{!campaignId&&<p>Move this scene into a campaign to post its initiative to Discord.</p>}
   <button type="button" disabled={!campaignId||posting} onClick={()=>void send('post')}>{posting?'Posting…':'Post initiative to Discord'}</button>
   <label className="initiative-live"><input type="checkbox" checked={scene.initiativeLiveDiscord??false} disabled={!campaignId||posting} onChange={e=>update(s=>{s.initiativeLiveDiscord=e.target.checked;})}/>Update the same message on Previous / Next</label><p>Post once, then turn on updates. Changing the campaign or Discord destination needs a new post.</p>

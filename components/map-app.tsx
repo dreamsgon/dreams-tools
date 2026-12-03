@@ -1836,7 +1836,12 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
                     <p className="empty-small">No tokens on this map yet. Make one from an image, or add a quick token with just a name.</p>
                   )}
                   <h3 className="token-panel-heading">Initiative</h3>
-                  <MapInitiative scene={scene} campaignId={campaignId} update={updateScene} save={manualSave} workspace={workspace}/>
+                  <MapInitiative scene={scene} campaignId={campaignId} update={updateScene} save={manualSave} workspace={workspace} onSelect={(id) => {
+                    setSelected(id);
+                    setTokenEditRequest(r=>({id,count:r.count+1}));
+                    setTool("select");
+                    setPlayer(false);
+                  }}/>
                   <CampaignTokenDefaults workspace={workspace} campaignId={campaignId} commit={commit}/>
                 </>
               )}

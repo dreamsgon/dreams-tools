@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newScene,newToken,sceneSchema} from '../lib/model.ts';
+import {newScene,newToken,sceneSchema,initialWorkspace} from '../lib/model.ts';
 import {advanceInitiative,getCurrentInitiativeEntry,getInitiativeEntries,reorderInitiative,setTokenInitiativeGroup,renameInitiativeGroup,syncConditionRounds,conditionAge} from '../lib/initiative-tracker.ts';
 import {initiativeSummary} from '../lib/initiative-summary.ts';
+import {editWorkspace} from '../lib/maptable-commit.ts';
+import {syncInitiativeOrder} from '../lib/initiative-tracker.ts';
 const fixture=()=>{const s=newScene();s.tokens=[{...newToken('Ada'),id:'a',initiative:20},{...newToken('Bat'),id:'b',initiative:10},{...newToken('Cat'),id:'c',initiative:5}];return s;};
 test('turns wrap round, reverse, skip and stop at round one',()=>{
  const s=fixture();s.tokens[1].skipInitiative=true;
@@ -57,4 +59,23 @@ test('renaming a group maps order and currentId, and merges into an existing gro
  renameInitiativeGroup(s,'New','Other');
  assert.deepEqual(s.tokens.map(t=>t.initiativeGroup),['Other','Other','Other']);
  assert.deepEqual(s.initiativeState.order,['group:Other']);assert.equal(s.initiativeState.currentId,'group:Other');
+});
+
+test('after a manual reorder, new and re-rolled turns slot in by their roll',()=>{
+ const s=fixture();reorderInitiative(s,'c','b');assert.deepEqual(getInitiativeEntries(s).map(e=>e.id),['a','c','b']);
+ s.tokens.push({...newToken('Dax'),id:'d',initiative:15});
+ assert.deepEqual(getInitiativeEntries(s).map(e=>e.id),['a','d','c','b'],'a new roll goes before the first lower placed turn, not to the bottom');
+ s.tokens.push({...newToken('Eel'),id:'e'});assert.equal(getInitiativeEntries(s).at(-1).id,'e','unrolled turns stay last');
+ const before=structuredClone(s);s.tokens.find(t=>t.id==='b').initiative=25;syncInitiativeOrder(s,before);
+ assert.deepEqual(getInitiativeEntries(s).map(e=>e.id),['b','a','d','c','e'],'changing a roll re-places that turn');
+ const kept=structuredClone(s);s.tokens.find(t=>t.id==='a').hp=1;syncInitiativeOrder(s,kept);assert.deepEqual(s.initiativeState.order,kept.initiativeState.order,'other edits keep the order');
+});
+test('every Maptable edit re-places a re-rolled turn and keeps a dragged one',()=>{
+ const s=fixture();const w={...initialWorkspace(),activeId:s.id,scenes:[s]};
+ const dragged=editWorkspace(w,x=>reorderInitiative(x.scenes[0],'c','a'),s.id);
+ assert.deepEqual(getInitiativeEntries(dragged.scenes[0]).map(e=>e.id),['c','a','b']);
+ const rerolled=editWorkspace(dragged,x=>{x.scenes[0].tokens.find(t=>t.id==='c').initiative=12;},s.id);
+ assert.deepEqual(getInitiativeEntries(rerolled.scenes[0]).map(e=>e.id),['a','c','b']);
+ const grouped=editWorkspace(dragged,x=>setTokenInitiativeGroup(x.scenes[0],'b','Pack'),s.id);
+ assert.deepEqual(getInitiativeEntries(grouped.scenes[0]).map(e=>e.id),['c','a','group:Pack'],'joining a group is not a re-roll');
 });

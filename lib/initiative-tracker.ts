@@ -12,12 +12,19 @@ export function getInitiativeEntries(scene:Scene):InitiativeEntry[] {
   entry.tokens.push(token);
   if(finiteInitiative(token))entry.initiative=Math.max(entry.initiative??-Infinity,token.initiative!);
  }
- const order=new Map((scene.initiativeState?.order??[]).map((id,index)=>[id,index]));
- return [...entries.values()].sort((a,b)=>{
-  const ai=order.get(a.id),bi=order.get(b.id);
-  if(ai!==undefined||bi!==undefined)return (ai??Infinity)-(bi??Infinity);
-  return (b.initiative??-Infinity)-(a.initiative??-Infinity)||a.label.localeCompare(b.label);
- });
+ const byValue=(a:InitiativeEntry,b:InitiativeEntry)=>(b.initiative??-Infinity)-(a.initiative??-Infinity)||a.label.localeCompare(b.label);
+ const saved=scene.initiativeState?.order??[];
+ const all=[...entries.values()];
+ if(!saved.length)return all.sort(byValue);
+ // A manual order keeps its turns where the GM put them. Turns it doesn't name yet (a new token, or one whose
+ // roll changed, see syncInitiativeOrder) slot in by their roll: before the first placed turn that rolled lower.
+ const at=new Map(saved.map((id,index)=>[id,index]));
+ const placed=all.filter(e=>at.has(e.id)).sort((a,b)=>at.get(a.id)!-at.get(b.id)!);
+ for(const entry of all.filter(e=>!at.has(e.id)).sort(byValue)){
+  const index=entry.initiative===null?-1:placed.findIndex(p=>(p.initiative??-Infinity)<entry.initiative!);
+  placed.splice(index<0?placed.length:index,0,entry);
+ }
+ return placed;
 }
 export const isInitiativeEntryActive = (entry:InitiativeEntry) => entry.initiative!==null&&entry.tokens.some(t=>!t.skipInitiative);
 export function getCurrentInitiativeEntry(scene:Scene):InitiativeEntry|null {
@@ -78,6 +85,20 @@ export function renameInitiativeGroup(scene:Scene,oldName:string,newName:string)
  for(const t of members)t.initiativeGroup=to;
  const oldId=`group:${from}`,newId=`group:${to}`;
  remapState(scene,before,id=>id===oldId?newId:id);
+}
+/**
+ * A changed roll re-places its turn: its id leaves the manual order, so getInitiativeEntries slots it in by the new
+ * number instead of leaving it where the old number (or a drag) put it. Turns whose roll didn't change stay put.
+ */
+export function syncInitiativeOrder(scene:Scene,previousScene:Scene|undefined) {
+ const state=scene.initiativeState;
+ if(!previousScene||!state?.order.length)return;
+ const was=new Map(previousScene.tokens.map(t=>[t.id,t.initiative??null]));
+ const rerolled=new Set(scene.tokens.filter(t=>was.has(t.id)&&was.get(t.id)!==(t.initiative??null)).map(t=>t.id));
+ if(!rerolled.size)return;
+ // Only the roll that changed moves; joining or leaving a group keeps its place (setTokenInitiativeGroup).
+ const changed=new Set(getInitiativeEntries(scene).filter(e=>e.tokens.some(t=>rerolled.has(t.id))).map(e=>e.id));
+ if(changed.size)state.order=state.order.filter(id=>!changed.has(id));
 }
 /** Only observed additions receive a timestamp; legacy conditions keep unknown ages. */
 export function syncConditionRounds(scene:Scene,previousScene:Scene|undefined) {

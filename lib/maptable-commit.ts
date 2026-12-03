@@ -1,5 +1,5 @@
 /**
- * The workspace a Maptable edit makes: the edit itself, then the clean-ups every edit gets (condition rounds, zero-HP
+ * The workspace a Maptable edit makes: the edit itself, then the clean-ups every edit gets (condition rounds, re-placing re-rolled turns, zero-HP
  * status, attached tokens, hex-crawl reveals, auras following their tokens).
  *
  * An edit to one scene (`sceneId`) copies only that scene; every other scene stays the very object it was. The editor
@@ -9,7 +9,7 @@
  */
 import { auraSize } from "./effects.ts";
 import { revealAroundTokens } from "./hex-fog.ts";
-import { syncConditionRounds } from "./initiative-tracker.ts";
+import { syncConditionRounds, syncInitiativeOrder } from "./initiative-tracker.ts";
 import type { Scene, Workspace } from "./model";
 import { syncTokenAttachments } from "./token-attachments.ts";
 import { applyWorkspaceHpStates } from "./token-hp-state.ts";
@@ -19,7 +19,7 @@ export function editWorkspace(previous: Workspace, edit: (w: Workspace) => void,
   edit(next);
   const before = new Map(previous.scenes.map(s => [s.id, s]));
   const edited = (scene: Scene) => !sceneId || scene.id === sceneId;
-  for (const scene of next.scenes) if (edited(scene)) syncConditionRounds(scene, before.get(scene.id));
+  for (const scene of next.scenes) if (edited(scene)) { syncConditionRounds(scene, before.get(scene.id)); syncInitiativeOrder(scene, before.get(scene.id)); }
   applyWorkspaceHpStates(previous, next, sceneId);
   next.scenes = next.scenes.map(scene => edited(scene) ? syncTokenAttachments(before.get(scene.id) ?? scene, scene) : scene);
   // Hex crawls: party tokens that moved clear the hexes around them, in the same undo step as the move.
