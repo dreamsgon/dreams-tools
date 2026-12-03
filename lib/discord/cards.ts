@@ -54,12 +54,14 @@ export function rollPost(r: RollCard): Post {
   return { embeds: [embed] };
 }
 
-export type InitiativeView = { round: number | null; current: string; next: string | null; rows: { initiative: string; name: string; active: boolean; skipped: boolean; stats: string[]; detail: string }[] };
+export type InitiativeView = { round: number | null; current: string; next: string | null; rows: { initiative: string; name: string; active: boolean; skipped: boolean; stats: string[]; detail: string; kind?: "group" | "member" }[] };
 
 export function initiativePost(sceneName: string, v: InitiativeView): Post {
   const rows = v.rows.map(r => {
     const info = [...r.stats, ...(r.detail ? [r.detail] : [])].join(" · ");
     const name = literal(r.name) + (r.skipped ? " (skipped)" : "");
+    // A shared turn reads like Avrae's: the group's line, then its members indented under it.
+    if (r.kind === "member") return `\u2003\u2003– ${name}${info ? ` — ${literal(info)}` : ""}`;
     return `\`${r.initiative.padStart(3)}\` ${r.active ? `▶ **${name}**` : name}${info ? ` — ${literal(info)}` : ""}`;
   });
   let description = rows.join("\n");

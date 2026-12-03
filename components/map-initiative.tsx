@@ -33,7 +33,6 @@ export default function MapInitiative({workspace,scene,campaignId,update,save,on
    setStatus(action==='update'?'Initiative message updated in Discord.':'Initiative posted to Discord.');
   }catch(e){setStatus((e as Error).message);}finally{sending.current=false;setPosting(false);}
  }
- const names=(entry:typeof entries[number])=>entry.tokens.map(t=>t.name||'Unnamed token').join(', ');
  return <section className="map-initiative" aria-label="Initiative tracker">
   <div className="initiative-turn-bar">
    <div className="initiative-round"><small>Round</small><strong>{round}</strong></div>
@@ -44,16 +43,20 @@ export default function MapInitiative({workspace,scene,campaignId,update,save,on
    </div>
   </div>
   {rolled.length>0?<ol className="initiative-order" aria-label="Turn order">
-   {rolled.map(entry=>{const isCurrent=current?.id===entry.id,skipped=!isInitiativeEntryActive(entry),lead=entry.tokens[0],group=entry.tokens.length>1||entry.id.startsWith('group:');
-    const body=<>
-     <span className="initiative-order-value">{entry.initiative}</span>
-     {workspace&&<span className="initiative-order-faces">{entry.tokens.slice(0,3).map(t=><TokenFace key={t.id} token={t} workspace={workspace} campaignId={campaignId} initials={initials.get(t.id)??''} size={24}/>)}</span>}
-     <span className="initiative-order-name"><strong>{entry.label||'Unnamed token'}</strong>{group&&<small>{names(entry)}</small>}</span>
-     {entry.tokens.every(t=>t.hidden)&&<EyeOff size={14} aria-label="Hidden from players" className="initiative-order-hidden"/>}
-     {skipped&&<span className="initiative-order-tag">Skip</span>}
-    </>;
-    return <li key={entry.id} className={`initiative-order-row${isCurrent?' is-current':''}${skipped?' is-skipped':''}`} aria-current={isCurrent?'step':undefined}>
-     {onSelect?<button type="button" className="initiative-order-button" title={`Select ${lead.name||'token'}`} onClick={()=>onSelect(lead.id)}>{body}</button>:<div className="initiative-order-button">{body}</div>}
+   {rolled.map(entry=>{const isCurrent=current?.id===entry.id,skipped=!isInitiativeEntryActive(entry),lead=entry.tokens[0],group=entry.id.startsWith('group:');
+    const face=(t:typeof lead)=>workspace&&<TokenFace token={t} workspace={workspace} campaignId={campaignId} initials={initials.get(t.id)??''} size={group?22:24}/>;
+    const hidden=(hide:boolean)=>hide&&<EyeOff size={14} aria-label="Hidden from players" className="initiative-order-hidden"/>;
+    const select=(t:typeof lead,body:React.ReactNode,className:string)=>onSelect?<button type="button" className={className} title={`Select ${t.name||'token'}`} onClick={()=>onSelect(t.id)}>{body}</button>:<div className={className}>{body}</div>;
+    const rowClass=`initiative-order-row${isCurrent?' is-current':''}${skipped?' is-skipped':''}${group?' is-group':''}`;
+    if(!group)return <li key={entry.id} className={rowClass} aria-current={isCurrent?'step':undefined}>
+     {select(lead,<><span className="initiative-order-value">{entry.initiative}</span>{workspace&&<span className="initiative-order-faces">{face(lead)}</span>}<span className="initiative-order-name"><strong>{entry.label||'Unnamed token'}</strong></span>{hidden(!!lead.hidden)}{skipped&&<span className="initiative-order-tag">Skip</span>}</>,'initiative-order-button')}
+    </li>;
+    // A shared turn, listed like Avrae: the group's line with its initiative, then each member under it.
+    return <li key={entry.id} className={rowClass} aria-current={isCurrent?'step':undefined}>
+     <div className="initiative-order-button initiative-order-group-head"><span className="initiative-order-value">{entry.initiative}</span><span className="initiative-order-name"><strong>{entry.label}</strong><small>Group · {entry.tokens.length} {entry.tokens.length===1?'member':'members'}</small></span>{hidden(entry.tokens.every(t=>t.hidden))}{skipped&&<span className="initiative-order-tag">Skip</span>}</div>
+     <ul className="initiative-order-members" aria-label={`${entry.label} members`}>{entry.tokens.map(t=><li key={t.id} className={t.skipInitiative?'is-skipped':undefined}>
+      {select(t,<>{face(t)}<span className="initiative-order-name"><strong>{t.name||'Unnamed token'}</strong></span>{hidden(!!t.hidden)}{t.skipInitiative&&<span className="initiative-order-tag">Skip</span>}<span className="initiative-order-member-roll" title="Own roll">{t.initiative??'—'}</span></>,'initiative-order-member')}
+     </li>)}</ul>
     </li>;})}
   </ol>:<p className="initiative-empty">Type a roll in a token&rsquo;s Init box and it joins the turn order here.</p>}
   {unrolled.length>0&&rolled.length>0&&<p className="initiative-unrolled"><span>No roll yet:</span> {unrolled.map(e=>e.label||'Unnamed token').join(', ')}</p>}
