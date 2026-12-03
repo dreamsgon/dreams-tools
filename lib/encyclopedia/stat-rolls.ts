@@ -214,8 +214,8 @@ export function sheetRolls(f: SheetRollField, values: Record<string, unknown>, s
 }
 
 export type StatRowRoll = { name: string; dice: string | null; hint?: string; need?: { op: StatSuccess['op']; n: number } };
-export type StatRow = { id: string; label: string; section: string; type: string; value: unknown; note?: string; description?: string; worked?: number; look?: 'score'; save?: number; quick?: true; rolls: StatRowRoll[]; spend?: { tracker: string; n: number } };
-export type RowField = { id: string; label: string; section: string; type: StatField['type']; look?: 'score'; save?: boolean; quick?: boolean; note?: string; description?: string; derived?: string; spend?: { tracker: string; n: number }; archived?: boolean; roll?: string; rollFormula?: string; rolls?: StatRoll[] };
+export type StatRow = { id: string; label: string; section: string; type: string; value: unknown; note?: string; description?: string; worked?: number; look?: 'score'; save?: number; quick?: true; together?: true; rolls: StatRowRoll[]; spend?: { tracker: string; n: number } };
+export type RowField = { id: string; label: string; section: string; type: StatField['type']; look?: 'score'; save?: boolean; quick?: boolean; together?: boolean; note?: string; description?: string; derived?: string; spend?: { tracker: string; n: number }; archived?: boolean; roll?: string; rollFormula?: string; rolls?: StatRoll[] };
 
 /**
  * The sheet as rows, with every roll worked out for this character: what a player page and a Maptable token show.
@@ -233,8 +233,17 @@ export function statRows(fields: RowField[], values: Record<string, unknown>): S
       const dice = statRollDice(r.formula, v, sheet), n = r.success ? targetNumber(r.success, v, sheet) : null;
       return { name: r.name, dice, ...(dice ? {} : { hint: rowHint(statRollHint(r.formula, v, f.type, sheet)) }), ...(r.success && n !== null ? { need: { op: r.success.op, n: Number(n) } } : {}) };
     });
-    return { id: f.id, label: f.label, section: f.section, type: f.type, value: v, ...(f.note ? { note: f.note } : {}), ...(f.description ? { description: f.description } : {}), ...(worked !== null ? { worked } : {}), ...(box ? { look: 'score' as const } : {}), ...(save !== null ? { save } : {}), ...(f.quick ? { quick: true as const } : {}), rolls, ...(f.spend ? { spend: f.spend } : {}) };
+    return { id: f.id, label: f.label, section: f.section, type: f.type, value: v, ...(f.note ? { note: f.note } : {}), ...(f.description ? { description: f.description } : {}), ...(worked !== null ? { worked } : {}), ...(box ? { look: 'score' as const } : {}), ...(save !== null ? { save } : {}), ...(f.quick ? { quick: true as const } : {}), ...(f.together && rolls.length > 1 ? { together: true as const } : {}), rolls, ...(f.spend ? { spend: f.spend } : {}) };
   });
+}
+
+/**
+ * A stat's rolls as one action (its `together` setting), like Attack then Damage: every roll's name and dice, in order.
+ * Null when it isn't set, has fewer than two rolls, or one of them can't roll yet (then each roll shows on its own).
+ */
+export function statAction(together: boolean | undefined, rolls: { name: string; dice: string | null }[]): { name: string; formula: string }[] | null {
+  if (!together || rolls.length < 2 || rolls.some(r => !r.dice)) return null;
+  return rolls.map(r => ({ name: r.name, formula: r.dice! }));
 }
 
 /** Success or fail from a worked-out target (a row's `need`), for rolls made where the sheet isn't at hand. */

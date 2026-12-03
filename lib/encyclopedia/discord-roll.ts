@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseDice } from '../rolls.ts';
+import { DESCRIPTION_MAX, MAX_PARTS } from '../roll-action.ts';
 import type { Workspace } from './world-model.ts';
 
 export const discordRollSchema = z.object({
@@ -10,6 +11,10 @@ export const discordRollSchema = z.object({
   formula: z.string().min(1).max(200),
   total: z.number().finite().min(-10_000_000).max(10_000_000),
   detail: z.string().max(400),
+  /** What the roll does, shown under the result (a stat's description, or one written in the roll dialog). */
+  description: z.string().max(DESCRIPTION_MAX).optional(),
+  /** An action's parts, like Attack and Damage, each with its own result. `formula` and `total` are then the first part's. */
+  parts: z.array(z.object({ name: z.string().trim().min(1).max(60), formula: z.string().min(1).max(200), total: z.number().finite().min(-10_000_000).max(10_000_000), detail: z.string().max(400) })).min(2).max(MAX_PARTS).optional(),
 }).refine(r => !!r.campaignId !== !!r.maptableCampaignId, { message: 'Name one campaign.' });
 export type DiscordRoll = z.infer<typeof discordRollSchema>;
 
@@ -37,5 +42,7 @@ export function discordRollMessage(input: unknown) {
   const roll = discordRollSchema.parse(input);
   parseDice(roll.formula);
   const line = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
-  return `🎲 ${line(roll.title)}\n${line(roll.formula)} = **${roll.total}**${roll.detail ? ` (${line(roll.detail)})` : ''}`;
+  const body = roll.parts ? roll.parts.map(p => `${line(p.name)}: ${line(p.formula)} = **${p.total}**${p.detail ? ` (${line(p.detail)})` : ''}`).join('\n')
+    : `${line(roll.formula)} = **${roll.total}**${roll.detail ? ` (${line(roll.detail)})` : ''}`;
+  return `🎲 ${line(roll.title)}\n${body}${roll.description?.trim() ? `\n> ${roll.description.trim().replace(/\n+/g, '\n> ')}` : ''}`;
 }

@@ -171,3 +171,7 @@ button.stat-quick-label:hover{color:var(--accent)}
 .stat-quick-option{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--radius)}
 .stat-quick-option span{display:flex;flex-direction:column;min-width:0}
 .stat-quick-option small{color:var(--muted)}
+/* A stat whose rolls go together as one action (Attack + Damage): one chip, marked with the accent edge. */
+.stat-action-chip{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.stat-together{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin-top:8px}
+.stat-together small{flex-basis:100%;padding-left:24px;font-weight:400;color:var(--muted)}

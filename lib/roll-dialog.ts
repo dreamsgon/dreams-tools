@@ -13,8 +13,16 @@ export type RollAsk = {
   /** The mode chosen on the page (the sheet's Advantage buttons), shown selected. */ mode?: RollMode;
   /** True when a formula that isn't a single d20 can roll twice and keep the higher or lower (the Encyclopedia). */ twice?: boolean;
   /** A note to start with, such as the dice tray's roll name. */ note?: string;
+  /**
+   * What the roll does, like a feature's effect: shown in the dialog, then under the result on the roll card and in
+   * Discord. The roller can change it for this roll unless `fixedDescription` (a player's roll, posted by the server).
+   */
+  description?: string;
+  fixedDescription?: boolean;
+  /** An action: several named rolls made together, like Attack and Damage. `formula` is then the first part's. */
+  parts?: { name: string; formula: string }[];
 };
-export type RollChoice = { bonus: string; mode: RollMode; note: string };
+export type RollChoice = { bonus: string; mode: RollMode; note: string; /** The description to show, when the roll has or was given one. */ description?: string; /** For an action, which part the bonus goes on. */ bonusTo?: number };
 
 export const NOTE_MAX = 80, BONUS_MAX = 40;
 const settingKey = "rpg-roll-dialog";
@@ -50,7 +58,7 @@ export function modeNames(formula: string, twice?: boolean): Record<RollMode, st
 }
 
 /** The choice when the dialog isn't shown: the page's mode, no bonus. */
-export const plainChoice = (ask: RollAsk): RollChoice => ({ bonus: "", mode: ask.mode ?? "normal", note: ask.note ?? "" });
+export const plainChoice = (ask: RollAsk): RollChoice => ({ bonus: "", mode: ask.mode ?? "normal", note: ask.note ?? "", ...(ask.description ? { description: ask.description } : {}), ...(ask.parts && ask.parts.length > 1 ? { bonusTo: Math.max(0, ask.parts.findIndex(p => isSingleD20(p.formula))) } : {}) });
 
 /** Whether rolls open the dialog (the default) or go straight ahead. Kept per browser. */
 export function asksBeforeRolls() { try { return localStorage.getItem(settingKey) !== "off"; } catch { return true; } }

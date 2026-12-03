@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     if (!sameOrigin(request)) return fail("A same-origin request is required.", 403);
     try {
         const text = await request.text();
-        if (text.length > 4000) return fail("This roll is too large to send.");
+        if (text.length > 12000) return fail("This roll is too large to send.");
         const body = JSON.parse(text);
         const sent = await sendDiscordRoll(getBucket(), owner, body);
         return Response.json({ ok: true, skipped: !!sent?.skipped }, { headers: privateHeaders });

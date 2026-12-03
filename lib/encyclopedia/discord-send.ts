@@ -17,7 +17,7 @@ import type { Post } from "../discord/send.ts";
 import { campaignScenes } from "../agent-maps.ts";
 
 export type EncyclopediaPost =
-  | { kind: "roll"; ai?: boolean; title: string; formula: string; total: number; detail: string; who?: string; natural?: number | null; /** A player's roll: the picture is this page's own, or none. Never looked up by name. */ avatarOf?: string }
+  | { kind: "roll"; ai?: boolean; title: string; formula: string; total: number; detail: string; description?: string; parts?: { name: string; formula: string; total: number; detail: string }[]; who?: string; natural?: number | null; /** A player's roll: the picture is this page's own, or none. Never looked up by name. */ avatarOf?: string }
   | { kind: "narration" | "recap" | "members"; text: string; title?: string }
   | { kind: "table"; result: TableResult };
 
@@ -46,11 +46,12 @@ export async function sendEncyclopediaPost(bucket: S3Bucket, owner: string, camp
   let card: Post;
   if (post.kind === "roll") {
     parseDice(post.formula);
+    for (const p of post.parts ?? []) parseDice(p.formula);
     const who = post.who?.trim() || rollerName(post.title) || undefined;
     const own = post.avatarOf === undefined ? undefined : ownPicture(data, campaignId, post.avatarOf);
     const avatar = post.avatarOf !== undefined ? (own ? pictureAvatar(owner, own) : null) : who ? avatarFor(owner, data, campaignId, who, maptable, target.maptableCampaignId) : null;
     const title = who && post.title.toLocaleLowerCase().startsWith(who.toLocaleLowerCase()) ? post.title.slice(who.length).replace(/^\s*[·—–:-]\s*/, "") || "Roll" : post.title;
-    card = rollPost({ title, formula: post.formula, total: post.total, detail: post.detail, who, avatar, natural: post.natural, footer: post.ai ? "Rolled by the AI" : undefined });
+    card = rollPost({ title, formula: post.formula, total: post.total, detail: post.detail, description: post.description, parts: post.parts, who, avatar, natural: post.natural, footer: post.ai ? "Rolled by the AI" : undefined });
   } else if (post.kind === "table") card = tableResultPost(post.result);
   else card = textPost(post.kind, post.text, post.title);
   const sent = await postForCampaign(bucket, prefix, target.maptableCampaignId, post.kind === "roll" ? (post.ai ? "aiRolls" : "rolls") : post.kind === "table" ? "rolls" : post.kind === "recap" ? "recaps" : post.kind === "members" ? "members" : "narration",
@@ -63,14 +64,15 @@ export async function sendDiscordRoll(bucket: S3Bucket, owner: string, input: un
   const roll = discordRollSchema.parse(input);
   if (roll.maptableCampaignId) {
     parseDice(roll.formula);
+    for (const p of roll.parts ?? []) parseDice(p.formula);
     const prefix = `users/${encodeURIComponent(owner)}/`, maptable = await loadWorkspace(bucket, prefix);
     const campaign = maptable?.workspace.collections.find(c => c.id === roll.maptableCampaignId && c.kind === "campaign");
     if (!campaign) throw Error("This campaign has no Maptable campaign to post through.");
     const who = rollerName(roll.title) || undefined;
-    const sent = await postForCampaign(bucket, prefix, campaign.id, "rolls", rollPost({ title: roll.title, formula: roll.formula, total: roll.total, detail: roll.detail, who, avatar: false }), { campaignName: campaign.name });
+    const sent = await postForCampaign(bucket, prefix, campaign.id, "rolls", rollPost({ title: roll.title, formula: roll.formula, total: roll.total, detail: roll.detail, description: roll.description, parts: roll.parts, who, avatar: false }), { campaignName: campaign.name });
     return { skipped: sent.skipped };
   }
-  return sendEncyclopediaPost(bucket, owner, roll.campaignId!, { kind: "roll", title: roll.title, formula: roll.formula, total: roll.total, detail: roll.detail });
+  return sendEncyclopediaPost(bucket, owner, roll.campaignId!, { kind: "roll", title: roll.title, formula: roll.formula, total: roll.total, detail: roll.detail, description: roll.description, parts: roll.parts });
 }
 
 const tableResultPost = (r: TableResult) => r.oracle ? oraclePost({ ...r.oracle, footer: r.footer }) : tablePost(r);

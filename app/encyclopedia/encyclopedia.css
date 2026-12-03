@@ -298,6 +298,19 @@ body:has(.app-shell>.main-panel>.main-footer){padding-bottom:0}
 .roll-result-total span,.roll-result-detail{font-size:13px;color:var(--muted)}
 .roll-result-outcome{margin:4px 0 0;font-size:13px;font-weight:700}.roll-result-outcome.ok{color:#2e7d4f}:root[data-theme="dark"] .roll-result-outcome.ok{color:#7fcf9c}.roll-result-outcome.fail{color:var(--danger)}
 .roll-result-detail{margin-top:6px;font-size:12px}
+/* An action's parts (Attack, Damage…) as rows, and the roll's description under the results. */
+.roll-result-parts{display:grid;grid-template-columns:auto auto 1fr;align-items:baseline;gap:4px 12px;margin:6px 0 0;padding:0;list-style:none;animation:roll-in .25s ease-out}
+.roll-result-parts li{display:contents}
+.roll-result-part-name{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.roll-result-parts strong{font:600 30px/1.05 var(--font-display);letter-spacing:-.5px;font-variant-numeric:tabular-nums;color:var(--ink);text-align:right}
+.roll-result-part-dice{min-width:0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.roll-result-part-dice code{font-size:12px;color:var(--ink)}
+.roll-result-parts .roll-result-outcome{grid-column:2/-1;margin:-2px 0 2px;font-style:normal}
+.roll-result-description{margin-top:10px;padding:6px 10px;border-left:3px solid var(--accent);border-radius:0 var(--radius) var(--radius) 0;background:var(--bg)}
+.roll-result-description p{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;margin:0;overflow:hidden;font-size:13px;line-height:1.45;color:var(--ink);white-space:pre-line;overflow-wrap:anywhere}
+.roll-result-description.open p{display:block;max-height:calc(40vh / var(--ui-zoom, 1));overflow:auto}
+.roll-result-description .text-button{margin-top:2px;padding:0;font-size:12px}
+@media(prefers-reduced-motion:reduce){.roll-result-parts{animation:none}}
 .roll-result-foot{display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid var(--line);background:var(--bg);font-size:12px;color:var(--muted)}
 .roll-result-foot .spacer{flex:1}
 .roll-result-foot button,.roll-result-foot label,.roll-sent{white-space:nowrap}

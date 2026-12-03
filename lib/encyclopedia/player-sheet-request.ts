@@ -8,10 +8,11 @@ import { z } from 'zod';
 import { discordTarget } from './discord-roll.ts';
 import { sheetSchema } from './sheet-link.ts';
 import { readPublishedSheet, SheetReadError } from './sheet-published.ts';
-import { PlayerSheetError, cleanTabs, linkSheet, linkerKey, publishedLinkOf, refreshOwnSheet, rollOf, statRollOf, tabsSchema, unlinkSheet } from './player-sheet.ts';
+import { PlayerSheetError, cleanTabs, linkSheet, linkerKey, publishedLinkOf, refreshOwnSheet, rollOf, statActionOf, statRollOf, tabsSchema, unlinkSheet } from './player-sheet.ts';
 import { outcomeOf } from './stat-rolls.ts';
 import { rollWithMode } from './roll-mode.ts';
 import { BONUS_MAX, NOTE_MAX, addBonus, noteLabel } from '../roll-dialog.ts';
+import { MAX_PARTS, bonusPart, partsSummary, rollParts, withPartBonus } from '../roll-action.ts';
 import { PROOF_MINUTES, checkProof, proveRoll } from './player-dice.ts';
 import { createThrottle } from './throttle.ts';
 import { addPlayerLog, editPlayerLog, removePlayerLog } from './quest-log.ts';
@@ -29,7 +30,7 @@ export type Deps = {
   sameOrigin: (r: Request) => boolean;
   store: { read: (owner: string) => Promise<{ data: Workspace; revision: number }>; save: (owner: string, data: Workspace, revision: number, who: { name: string; as: 'player' }) => Promise<unknown> };
   read?: typeof readPublishedSheet;
-  post?: (m: Member, post: { kind: 'roll'; title: string; formula: string; total: number; detail: string; who: string; avatarOf: string }) => Promise<{ skipped: boolean }>;
+  post?: (m: Member, post: { kind: 'roll'; title: string; formula: string; total: number; detail: string; who: string; avatarOf: string; description?: string; parts?: { name: string; formula: string; total: number; detail: string }[] }) => Promise<{ skipped: boolean }>;
   random?: () => number;
   now?: number;
 };
@@ -53,6 +54,8 @@ const rollAction = z.union([
   z.object({ ref, entryId: id, itemId: id, mode, ...extra }),
   // A roll from the campaign's stat sheet: the stat and the roll's name; the dice are worked out here.
   z.object({ ref, entryId: id, statId: id, rollName: z.string().trim().min(1).max(40), mode, ...extra }),
+  // A stat whose rolls go together (Attack and Damage): all of them at once. The bonus goes on the part `bonusTo` names.
+  z.object({ ref, entryId: id, statId: id, together: z.literal(true), bonusTo: z.number().int().min(0).max(MAX_PARTS - 1).optional(), mode, ...extra }),
 ]);
 const noLongerMember = 'You can no longer open this campaign. You may have left it, or the GM changed what your group can see.';
 
@@ -127,6 +130,7 @@ export async function handlePlayerRoll(request: Request, deps: Deps) {
     if (found.fail) return found.fail;
     const m = found.m;
     if (rollThrottle.hit(m.userId, deps.now)) return json({ error: 'Rolling too quickly. Wait a few seconds and try again.' }, 429);
+    if ('together' in body) return await rollStatAction(body, m, deps);
     let data: Workspace, target: { entryId: string; character: string; name: string; formula: string }, need: Parameters<typeof outcomeOf>[1], spent: { label: string; n: number } | undefined;
     if ('statId' in body) {
       // A stat that spends from a tracker lowers it first, on the newest copy, so a save that crossed another tries again.
@@ -154,6 +158,30 @@ export async function handlePlayerRoll(request: Request, deps: Deps) {
     }
     return json({ title, formula: rolled.formula, total: rolled.total, detail: rolled.detail, breakdown: rolled.breakdown, dice: rolled.dice.slice(0, 100), discord, ...(outcome ? { outcome } : {}), ...(spent ? { spent } : {}) });
   } catch (e) { return failure(e, 'Could not roll. Try again.'); }
+}
+
+/** A stat's rolls made together as one action: rolled here from the stored sheet, posted as one card with the stat's description. */
+async function rollStatAction(body: { entryId: string; statId: string; bonusTo?: number; mode: 'normal' | 'high' | 'low'; bonus?: string; note?: string }, m: Member, deps: Deps) {
+  let data: Workspace | undefined, got: ReturnType<typeof statActionOf> | undefined, parts: { name: string; formula: string }[] = [], done = false;
+  for (let attempt = 0; attempt < 4 && !done; attempt++) {
+    const read = await deps.store.read(m.owner);
+    data = read.data; got = statActionOf(read.data, m.campaignId, m.rights, body.entryId, body.statId);
+    const to = body.bonusTo !== undefined && body.bonusTo < got.parts.length ? body.bonusTo : bonusPart(got.parts);
+    try { parts = body.bonus?.trim() ? withPartBonus(got.parts, body.bonus, to) : got.parts; } catch (e) { throw new BonusError(e instanceof Error ? e.message : 'That bonus can’t be added to this roll.'); }
+    done = !got.spent || !!await deps.store.save(m.owner, got.spend(read.data), read.revision, { name: m.name, as: 'player' });
+  }
+  if (!done || !got || !data) return json({ error: 'The campaign is busy. Try again in a moment.' }, 409);
+  const action = got, r = rollParts(parts, body.mode, deps.random, (i, total) => outcomeOf(total, action.needs[i]));
+  const first = r.parts[0], title = noteLabel(`${got.character} · ${got.name}`, plainLabel(body.note, NOTE_MAX));
+  const detail = [partsSummary(r.parts), got.spent ? `spent ${got.spent.n} ${got.spent.label}` : ''].filter(Boolean).join(' · ');
+  const posted = r.parts.map(p => ({ name: p.name, formula: p.formula, total: p.total, detail: [p.detail, p.outcome?.text].filter(Boolean).join(' · ').slice(0, 400) }));
+  let discord: 'sent' | 'skipped' | 'none' | 'failed' = 'none', channel = true;
+  try { discordTarget(data, m.campaignId); } catch { channel = false; }
+  if (channel && deps.post) {
+    try { discord = (await deps.post(m, { kind: 'roll', title, formula: first.formula, total: first.total, detail, who: got.character, avatarOf: got.entryId, parts: posted, ...(got.description ? { description: got.description } : {}) })).skipped ? 'skipped' : 'sent'; }
+    catch { discord = 'failed'; }
+  }
+  return json({ title, formula: first.formula, total: first.total, detail: partsSummary(r.parts), parts: r.parts, ...(got.description ? { description: got.description } : {}), breakdowns: r.rolled.map(x => x.breakdown), dice: r.rolled.flatMap(x => x.dice).slice(0, 100), discord, ...(got.spent ? { spent: got.spent } : {}) });
 }
 
 const diceAction = z.discriminatedUnion('action', [

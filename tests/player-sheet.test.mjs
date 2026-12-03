@@ -472,3 +472,32 @@ test('stat sheet rolls: only on your own character, and only when its stats are 
  assert.equal((await rollCall(s,{entryId:'ayla',statId:'agi',rollName:'Check'})).status,403);
  assert.equal(s.state.saves.length,0);
 });
+
+test('stat sheet actions: a stat whose rolls go together rolls them all on the server and posts one card with its description',async()=>{
+ R.resetThrottles();
+ const s=setup(),w=statWorld(),c=w.campaigns.find(x=>x.id===C);
+ c.statFields.push({id:'bolt',label:'Lightning Launcher',type:'none',section:'',options:[],visibility:'players',archived:false,together:true,description:'A gemlike node crackles on your fist.',spend:{tracker:'Stress',n:1},
+  rolls:[{name:'Attack',formula:'1d20+{Agility mod}+6',success:{op:'atLeast',against:'15'}},{name:'Damage',formula:'1d6+5'}]});
+ c.statFields.push({id:'apart',label:'Apart',type:'none',section:'',options:[],visibility:'players',archived:false,rolls:[{name:'Attack',formula:'1d20'},{name:'Damage',formula:'1d6'}]});
+ s.state.data=workspaceSchema.parse(w);
+ const stats=playerCampaign(s.state.data,C,new Set(['ayla']),MARA).entries.find(e=>e.id==='ayla').stats;
+ assert.equal(stats.find(x=>x.id==='bolt').together,true);assert.equal(stats.find(x=>x.id==='apart').together,undefined);
+ let r=await rollCall(s,{entryId:'ayla',statId:'bolt',together:true,mode:'normal',bonus:'+2',bonusTo:1,note:'At the drake'});
+ assert.equal(r.status,200);let v=await r.json();
+ assert.equal(v.title,'Ayla · Lightning Launcher · At the drake');
+ assert.deepEqual(v.parts.map(p=>[p.name,p.formula]),[['Attack','1d20+9'],['Damage','1d6+5+2']],'the bonus goes on the part picked');
+ assert.equal(v.parts[0].outcome.text.startsWith('Success')||v.parts[0].outcome.text.startsWith('Fail'),true);
+ assert.equal(v.description,'A gemlike node crackles on your fist.');assert.deepEqual(v.spent,{label:'Stress',n:1});
+ const post=s.state.posts.at(-1).post;
+ assert.equal(post.parts.length,2);assert.equal(post.description,'A gemlike node crackles on your fist.');assert.equal(post.formula,'1d20+9');
+ // Advantage goes on the attack, never on the damage.
+ R.resetThrottles();s.state.data=workspaceSchema.parse(w);
+ v=await(await rollCall(s,{entryId:'ayla',statId:'bolt',together:true,mode:'high'})).json();
+ assert.equal(v.parts[0].formula,'2d20kh1+9');assert.equal(v.parts[1].formula,'1d6+5');
+ // A stat that isn't set to roll together, a bad bonus, and an empty tracker are refused.
+ assert.equal((await rollCall(s,{entryId:'ayla',statId:'apart',together:true,mode:'normal'})).status,400);
+ assert.equal((await rollCall(s,{entryId:'ayla',statId:'bolt',together:true,mode:'normal'})).status,409);
+ s.state.data=workspaceSchema.parse(w);
+ assert.equal((await rollCall(s,{entryId:'ayla',statId:'bolt',together:true,mode:'normal',bonus:'oops'})).status,400);
+ assert.equal(ent(s.state.data,'ayla').character.trackers[0].value,1,'a bad bonus spends nothing');
+});
