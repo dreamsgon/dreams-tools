@@ -8,13 +8,13 @@
 import {useContext,useMemo,useState} from 'react';
 import {ArrowDown,ArrowUp,Check,ChevronDown,ChevronRight,Dices,EyeOff,Info,LayoutGrid,LayoutTemplate,Minus,Pencil,Plus,Search,Settings2,Shield,Square,Trash2,X,Zap} from 'lucide-react';
 import {defaultCharacter,newId,statFieldSchema,type Campaign,type CharacterData,type Entry,type StatField,type Workspace} from '@/lib/encyclopedia/world-model';
-import {MAX_STAT_ROLLS,derivedValue,modKey,saveKey,sheetRolls,statModifier,placeStat,rollOutcome,sheetOf,statRollDice,statRollHint,statRollPreview,statRolls,renameStatRefs,targetNumber,type SheetStat,type StatRoll} from '@/lib/encyclopedia/stat-rolls';
+import {MAX_STAT_ROLLS,derivedValue,modKey,saveKey,sheetRolls,statModifier,placeStat,rollOutcome,sheetOf,statAction,statRollDice,statRollHint,statRollPreview,statRolls,renameStatRefs,targetNumber,type SheetStat,type StatRoll} from '@/lib/encyclopedia/stat-rolls';
 import {STAT_LAYOUTS,addLayout,type StatLayout} from '@/lib/encyclopedia/stat-layouts';
 import {arrangeStats,formFromArrangement,moveStat,moveStatGroup,shownStats,statGroups,statOff,tidy,toggleStat,type StatArrangement} from '@/lib/encyclopedia/stat-arrange';
 import {combineScorePairs,initiativeStat,scorePairs} from '@/lib/encyclopedia/stat-scores';
 import {setTrackerValue} from '@/lib/encyclopedia/trackers';
 import {isSingleD20,type RollMode} from '@/lib/rolls';
-import {RollHandler,rollInline} from './rolls';
+import {RollHandler,rollActionInline,rollInline} from './rolls';
 import {ToolDialog} from './tool-dialog';
 import {confirmDialog} from '../confirm-dialog';
 import './inventory.css';
@@ -49,10 +49,13 @@ export function StatSheet({entry,data,campaign,onChange,onFields,onArrange,chang
   setMode('normal');
   if(handler){handler(title,dice);return;}
   // A stat that spends (like 1 Stress) spends only when the roll goes ahead, not when the roll dialog is cancelled.
-  void rollInline(title,dice,{mode:anyD20&&!isSingleD20(dice)?'normal':mode,outcome:r.success?t=>rollOutcome(t,r.success,v,sheet):undefined}).then(done=>{
-   const t=f.spend?trackerOf(c,f.spend.tracker):undefined;
-   if(done&&f.spend&&t)onChange({...c,trackers:setTrackerValue(c.trackers??[],t.id,t.value-f.spend.n)});
-  });
+  void rollInline(title,dice,{mode:anyD20&&!isSingleD20(dice)?'normal':mode,outcome:r.success?t=>rollOutcome(t,r.success,v,sheet):undefined,description:f.description}).then(done=>spent(f,!!done));
+ };
+ const spent=(f:StatField,done:boolean)=>{const t=f.spend?trackerOf(c,f.spend.tracker):undefined;if(done&&f.spend&&t)onChange({...c,trackers:setTrackerValue(c.trackers??[],t.id,t.value-f.spend.n)});};
+ /** The stat's rolls made together as one action (Roll together on), like Attack and Damage: one dialog, one card. */
+ const rollAll=(f:StatField,rolls:StatRoll[],parts:{name:string;formula:string}[])=>{
+  const v=values[f.id]??null,m=mode;setMode('normal');
+  void rollActionInline(`${entry.title} · ${f.label}`,parts,{mode:m,description:f.description,outcomes:(i,t)=>rolls[i].success?rollOutcome(t,rolls[i].success,v,sheet):null}).then(done=>spent(f,!!done));
  };
  function applyLayout(l:StatLayout){
   const r=addLayout(all,l,newId);
@@ -86,7 +89,11 @@ export function StatSheet({entry,data,campaign,onChange,onFields,onArrange,chang
 
  const chips=(f:StatField,compact=false,skip:string[]=[])=>{
   const v=values[f.id]??null,tracker=f.spend?trackerOf(c,f.spend.tracker):undefined,short=!!f.spend&&!handler&&(!tracker||tracker.value<f.spend.n);
-  return <>{rollsOf(f).filter(r=>!skip.includes(r.name)).map(r=>{const dice=statRollDice(r.formula,v,sheet);if(!dice)return null;const need=targetNumber(r.success,v,sheet);return <button type="button" key={r.name} className="roll-chip stat-roll-chip" disabled={short} title={short?(tracker?`Needs ${f.spend!.n} ${tracker.label}; ${tracker.value} left`:`Add a tracker called ${f.spend!.tracker} to this character to roll this`):`Roll ${dice}${need?`, ${r.success!.op==='atLeast'?`needs ${need} or more`:`needs ${need} or under`}`:''}${f.spend?`, spends ${f.spend.n} ${f.spend.tracker}`:''}`} onClick={()=>roll(f,r,dice)}><Dices size={12} aria-hidden="true"/>{r.name}{!compact&&<span className="stat-dice">{dice}{need?` ${r.success!.op==='atLeast'?'≥':'≤'} ${need}`:''}</span>}</button>;})}
+  const shown=rollsOf(f).filter(r=>!skip.includes(r.name)),action=handler?null:statAction(f.together,shown.map(r=>({name:r.name,dice:statRollDice(r.formula,v,sheet)})));
+  const about=f.description?`\n\n${f.description.length>300?f.description.slice(0,299).trimEnd()+'…':f.description}`:'';
+  if(action)return <><button type="button" className="roll-chip stat-roll-chip stat-action-chip" disabled={short} title={short?(tracker?`Needs ${f.spend!.n} ${tracker.label}; ${tracker.value} left`:`Add a tracker called ${f.spend!.tracker} to this character to roll this`):`Roll ${action.map(p=>`${p.name} ${p.formula}`).join(' and ')} together${f.spend?`, spends ${f.spend.n} ${f.spend.tracker}`:''}${about}`} onClick={()=>rollAll(f,shown,action)}><Dices size={12} aria-hidden="true"/>{action.map(p=>p.name).join(' + ')}{!compact&&<span className="stat-dice">{action.map(p=>p.formula).join(' · ')}</span>}</button>
+   {f.spend&&!compact&&<small className={`stat-spend${short?' short':''}`}>−{f.spend.n} {tracker?.label??f.spend.tracker}{tracker?` (${tracker.value} left)`:''}</small>}</>;
+  return <>{shown.map(r=>{const dice=statRollDice(r.formula,v,sheet);if(!dice)return null;const need=targetNumber(r.success,v,sheet);return <button type="button" key={r.name} className="roll-chip stat-roll-chip" disabled={short} title={short?(tracker?`Needs ${f.spend!.n} ${tracker.label}; ${tracker.value} left`:`Add a tracker called ${f.spend!.tracker} to this character to roll this`):`Roll ${dice}${need?`, ${r.success!.op==='atLeast'?`needs ${need} or more`:`needs ${need} or under`}`:''}${f.spend?`, spends ${f.spend.n} ${f.spend.tracker}`:''}${about}`} onClick={()=>roll(f,r,dice)}><Dices size={12} aria-hidden="true"/>{r.name}{!compact&&<span className="stat-dice">{dice}{need?` ${r.success!.op==='atLeast'?'≥':'≤'} ${need}`:''}</span>}</button>;})}
    {f.spend&&!compact&&<small className={`stat-spend${short?' short':''}`}>−{f.spend.n} {tracker?.label??f.spend.tracker}{tracker?` (${tracker.value} left)`:''}</small>}</>;
  };
  const details=(f:StatField)=>{const rolls=statRolls(f);return <div className="inv-detail read stat-detail">
@@ -253,7 +260,7 @@ function StatForm({start,quick,campaign,sections,sheet,values,who,trackers,other
   if(kept.some(r=>r.success&&rollOutcome(0,r.success,own??3,filled)===null))return setError('A target needs a number or a stat, like 15 or {value}.');
   if(f.derived?.trim()&&derivedValue({derived:f.derived,value:12},filled)===null)return setError('The worked-out value needs a sum like floor(({value}-10)/2).');
   const {roll:_r,rollFormula:_rf,...rest}=f;void _r;void _rf;
-  const next={...rest,label:f.label.trim(),section:f.section.trim(),note:f.note?.trim()||undefined,description:describe&&f.description?.trim()||undefined,derived:f.derived?.trim()||undefined,spend:f.spend?.tracker.trim()?{tracker:f.spend.tracker.trim(),n:f.spend.n}:undefined,rolls:kept,options:f.type==='select'?options.split(',').map(o=>o.trim()).filter(Boolean):[]};
+  const next={...rest,label:f.label.trim(),section:f.section.trim(),note:f.note?.trim()||undefined,description:describe&&f.description?.trim()||undefined,derived:f.derived?.trim()||undefined,spend:f.spend?.tracker.trim()?{tracker:f.spend.tracker.trim(),n:f.spend.n}:undefined,together:kept.length>1&&f.together?true:undefined,rolls:kept,options:f.type==='select'?options.split(',').map(o=>o.trim()).filter(Boolean):[]};
   const parsed=statFieldSchema.safeParse(next);
   if(!parsed.success)return setError(parsed.error.issues[0].message);
   onSave(parsed.data);
@@ -266,7 +273,7 @@ function StatForm({start,quick,campaign,sections,sheet,values,who,trackers,other
     <label className="field-label">Value{locked&&<small> Characters have values for this, so it keeps its kind. Add a new stat for a different kind.</small>}<select className="inv-input" disabled={locked} value={f.type} onChange={e=>set({type:e.target.value as StatField['type']})}>{(Object.keys(typeNames) as StatField['type'][]).map(t=><option key={t} value={t}>{typeNames[t]}</option>)}</select></label>
     <label className="field-label">Under the name<small> Optional short note</small><input className="inv-input" maxLength={120} placeholder="Agility · trained" value={f.note??''} onChange={e=>set({note:e.target.value})}/></label>
     <div className="stat-describe"><label className="check-line"><input type="checkbox" checked={describe} onChange={e=>setDescribe(e.target.checked)}/> Add a description</label>
-     {describe&&<label className="field-label">Description<small> What it does, shown when someone points at it and in its details.</small><textarea className="inv-input" autoFocus={!start?.description} rows={3} maxLength={2000} placeholder="Once per scene, reroll one die…" value={f.description??''} onChange={e=>set({description:e.target.value})}/></label>}</div>
+     {describe&&<label className="field-label">Description<small> What it does, shown when someone points at it, in its details, in the roll dialog, and under its results on the roll card and Discord.</small><textarea className="inv-input" autoFocus={!start?.description} rows={3} maxLength={2000} placeholder="Once per scene, reroll one die…" value={f.description??''} onChange={e=>set({description:e.target.value})}/></label>}</div>
     {f.type==='select'&&<label className="field-label">Choices<small> Separate with commas</small><input className="inv-input" maxLength={2000} value={options} onChange={e=>setOptions(e.target.value)}/></label>}
     {f.type==='number'&&<label className="check-line stat-box-check"><input type="checkbox" checked={f.look==='score'} onChange={e=>{const {look:_l,...rest}=f;void _l;setF(e.target.checked?{...rest,look:'score'}:rest);}}/> Show as a score box, with a modifier typed beside it (like a D&amp;D ability)</label>}
     {f.type==='number'&&<label className="field-label">{f.look==='score'?'Modifier when none is typed':'Worked out from the value'}<small> Optional. Shown beside the value, and rolls can use it as {`{${f.label.trim()||'Name'} mod}`}.</small><input className="inv-input stat-formula" maxLength={200} placeholder="floor(({value}-10)/2)" value={f.derived??''} onChange={e=>set({derived:e.target.value})}/>{f.derived?.trim()&&<small className={`stat-preview${worked===null?' bad':''}`}>{worked===null?'Use a sum with {value}, like floor(({value}-10)/2) or {value}*5.':`${own===undefined||own===null||own===''?'With 12 here it shows':`For ${who} it shows`} ${signed(worked)}.`}</small>}</label>}
@@ -281,6 +288,7 @@ function StatForm({start,quick,campaign,sections,sheet,values,who,trackers,other
       {r.success&&<><input className="inv-input" aria-label={`Roll ${i+1} target`} maxLength={100} placeholder={r.success.op==='atLeast'?'15':'{value}'} value={r.success.against} onChange={e=>setRoll(i,{success:{...r.success!,against:e.target.value}})}/><small>A number or a stat, like 15 or {'{value}'}. The roll card says Success or Fail.</small></>}</span>
     </div>;})}</div>
     {rolls.length>0&&refs.length>1&&<div className="stat-refs"><small>Put in roll {Math.min(focus,rolls.length-1)+1}:</small>{refs.map(x=><button type="button" key={x} onClick={()=>{const i=Math.min(focus,rolls.length-1),cur=rolls[i].formula;setRoll(i,{formula:cur+(cur&&!/[+\-*/(]$/.test(cur)?'+':'')+x});}}>{x}</button>)}</div>}
+    {rolls.length>1&&<label className="check-line stat-together"><input type="checkbox" checked={!!f.together} onChange={e=>{const {together:_t,...rest}=f;void _t;setF(e.target.checked?{...rest,together:true}:rest);}}/> Roll them together as one action<small> One button rolls {rolls.map(r=>r.name.trim()||'…').join(' and ')} at once, and one card shows every result with the description, like an attack and its damage. Advantage goes on the d20 roll.</small></label>}
     {rolls.length<MAX_STAT_ROLLS&&<button type="button" className="button small stat-add-roll" onClick={()=>{set({rolls:[...rolls,{name:rolls.length?'':'Roll',formula:''}]});setFocus(rolls.length);}}><Plus size={14}/> Add a roll</button>}
    </div>
    <div className="field-label">Using it spends<small> From a tracker on the character, by its name, like Stress or Ammo. Every character needs a tracker with that name to roll it.</small>

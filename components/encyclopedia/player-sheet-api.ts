@@ -5,6 +5,7 @@ import {recordLocalRoll} from '@/lib/local-roll-log';
 import {showServerRoll} from './rolls';
 import type {SheetRead} from './sheet-read';
 import {throwOwnDice,type ThrowDie} from '@/lib/dice-throw';
+import type {ActionPart} from '@/lib/roll-action';
 
 /** From the roll dialog: a bonus such as +1d4 added on the server, and a note for the roll's label. */
 export type RollExtra={bonus?:string;note?:string};
@@ -47,5 +48,16 @@ export async function rollStatFromSheet(ref:string,entryId:string,statId:string,
  await throwOwnDice(r.dice);
  const base=notes[r.discord]??notes.none,note=r.spent?`${base}${base.endsWith('.')?'':'.'} Spent ${r.spent.n} ${r.spent.label}.`:base;
  showServerRoll({mode,title:r.title,formula:r.formula,total:r.total,detail:r.detail,note,logId:logged?.id,...(r.outcome?{outcome:r.outcome}:{}),again:()=>{void rollStatFromSheet(ref,entryId,statId,rollName,mode,extra).catch(()=>{});}});
+ return r;
+}
+
+/** Rolls all of a stat's rolls together (Attack and Damage) on the server, then shows one card with every result and the stat's description. */
+export async function rollStatActionFromSheet(ref:string,entryId:string,statId:string,mode:RollMode,extra:RollExtra&{bonusTo?:number}={}){
+ const r=await post<{title:string;formula:string;total:number;detail:string;parts:ActionPart[];description?:string;breakdowns:string[];discord:keyof typeof notes;spent?:{label:string;n:number};dice?:ThrowDie[]}>('/api/encyclopedia/player-roll',{ref,entryId,statId,together:true,mode,...extraOf(extra),...(extra.bonusTo!==undefined?{bonusTo:extra.bonusTo}:{})});
+ let logId:string|undefined;
+ r.parts.forEach((p,i)=>{const l=recordLocalRoll({label:`${r.title} · ${p.name}`,total:p.total,breakdown:r.breakdowns[i]??p.detail,formula:p.formula,...(p.outcome?{outcome:p.outcome.text}:r.discord==='sent'?{outcome:'Posted to Discord'}:{})});logId??=l?.id;});
+ await throwOwnDice(r.dice);
+ const base=notes[r.discord]??notes.none,note=r.spent?`${base}${base.endsWith('.')?'':'.'} Spent ${r.spent.n} ${r.spent.label}.`:base;
+ showServerRoll({mode,title:r.title,formula:r.formula,total:r.total,detail:r.detail,note,logId,parts:r.parts,...(r.description?{description:r.description}:{}),again:()=>{void rollStatActionFromSheet(ref,entryId,statId,mode,extra).catch(()=>{});}});
  return r;
 }

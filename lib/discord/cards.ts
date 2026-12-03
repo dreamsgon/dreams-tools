@@ -27,16 +27,27 @@ export type RollCard = {
   who?: string; avatar?: boolean | string | null; enemy?: boolean;
   /** A small line under the card, e.g. "Greyfen marsh · rolled by the AI". */
   footer?: string; natural?: number | null;
+  /** What the roll does (a stat's description), shown under the result as a quote. */
+  description?: string;
+  /** An action's parts, like Attack and Damage: each shows its own result, and a natural 20 or 1 is read from the first d20 part. */
+  parts?: { name: string; formula: string; total: number; detail: string }[];
 };
+/** A description as a Discord quote: line breaks kept, markdown shown as written, at most 2,000 characters. */
+const quoteText = (s: string) => s.replace(/\r\n?/g, "\n").trim().slice(0, 2000).split("\n").map(l => `> ${literal(l.trim())}`).join("\n");
+const formulaCode = (s: string) => `\`${line(s, 200).replace(/`/g, "'")}\``;
 
 export function rollPost(r: RollCard): Post {
-  const natural = r.natural === undefined ? naturalD20(r.formula, r.detail) : r.natural;
+  const d20 = r.parts?.find(p => naturalD20(p.formula, p.detail) !== null);
+  const natural = r.natural === undefined ? (r.parts ? (d20 ? naturalD20(d20.formula, d20.detail) : null) : naturalD20(r.formula, r.detail)) : r.natural;
   const crit = natural === 20, fumble = natural === 1;
   const title = line(r.title, 200) + (crit ? " · Natural 20!" : fumble ? " · Natural 1" : "");
   const embed: Embed = {
     color: crit ? colors.crit : fumble ? colors.fumble : r.enemy ? colors.enemy : colors.roll,
     title,
-    description: `## ${r.total}\n\`${line(r.formula, 200).replace(/`/g, "'")}\`${r.detail ? ` · ${literal(line(r.detail, 900))}` : ""}`,
+    description: (r.parts?.length
+      ? r.parts.slice(0, 6).map(p => `**${literal(line(p.name, 60))}** · **${p.total}**\n${formulaCode(p.formula)}${p.detail ? ` · ${literal(line(p.detail, 400))}` : ""}`).join("\n")
+      : `## ${r.total}\n${formulaCode(r.formula)}${r.detail ? ` · ${literal(line(r.detail, 900))}` : ""}`)
+      + (r.description?.trim() ? `\n\n${quoteText(r.description)}` : ""),
     ...(r.who ? { author: { name: line(r.who, 120), ...(r.avatar ? { icon_url: typeof r.avatar === "string" ? r.avatar : "attachment://avatar.png" } : {}) } } : {}),
     ...(r.footer ? { footer: { text: line(r.footer, 200) } } : {}),
   };

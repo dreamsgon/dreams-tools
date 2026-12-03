@@ -33,3 +33,18 @@
 .roll-dialog-go:disabled { opacity: .5; cursor: not-allowed; }
 .roll-dialog button:focus-visible, .roll-dialog input:focus-visible { outline: 2px solid var(--accent, #1f6f68); outline-offset: 1px; }
 @media (max-width: 640px) { .roll-dialog { margin: auto auto 0; width: calc(100vw / var(--ui-zoom, 1)); max-width: calc(100vw / var(--ui-zoom, 1)); border-radius: var(--radius-lg, 8px) var(--radius-lg, 8px) 0 0; padding-bottom: env(safe-area-inset-bottom); } }
+/* An action's parts (Attack, Damage…), the part the bonus goes on, and the roll's description. */
+.roll-dialog-parts { flex-direction: column; align-items: stretch; gap: 4px; }
+.roll-dialog-parts p { display: flex; align-items: baseline; gap: 10px; margin: 0; }
+.roll-dialog-parts p span { min-width: 72px; color: var(--muted, #56616a); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.roll-dialog-parts p code { font-size: 18px; }
+.roll-dialog-bonus-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -4px; font-size: 12px; color: var(--muted, #56616a); }
+.roll-dialog-bonus-to button { min-height: 30px; padding: 3px 10px; border: 1px solid var(--line-strong, #c9d0d5); border-radius: var(--radius, 4px); background: var(--panel, #fff); color: var(--ink, #1c2329); font-size: 13px; }
+.roll-dialog-bonus-to button.on { border-color: var(--accent, #1f6f68); background: var(--accent-soft, #e0eeec); font-weight: 600; }
+.roll-dialog-field textarea { min-height: 84px; padding: 7px 9px; border: 1px solid var(--line-strong, #c9d0d5); border-radius: var(--radius, 4px); background: var(--bg, #f5f6f7); color: var(--ink, #1c2329); font: inherit; font-size: 14px; font-weight: 400; line-height: 1.45; resize: vertical; }
+.roll-dialog-description { margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent, #1f6f68); border-radius: 0 var(--radius, 4px) var(--radius, 4px) 0; background: var(--raised, #f5f7f8); }
+.roll-dialog-description span { display: block; margin-bottom: 2px; color: var(--muted, #56616a); font-size: 12px; font-weight: 700; }
+.roll-dialog-description p { max-height: 9.5em; margin: 0; overflow: auto; white-space: pre-line; line-height: 1.45; }
+.roll-dialog-add-description { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; min-height: 32px; margin-top: -4px; padding: 4px 10px; border: 1px dashed var(--line-strong, #c9d0d5); border-radius: var(--radius, 4px); background: none; color: var(--muted, #56616a); font-size: 13px; }
+.roll-dialog-add-description:hover { color: var(--ink, #1c2329); background: var(--raised, #f5f7f8); }
+.roll-dialog textarea:focus-visible { outline: 2px solid var(--accent, #1f6f68); outline-offset: 1px; }

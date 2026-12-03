@@ -6,11 +6,11 @@
  */
 import {useState} from 'react';
 import {ChevronDown,ChevronRight,Dices,Info} from 'lucide-react';
-import {outcomeOf,type StatRow} from '@/lib/encyclopedia/stat-rolls';
+import {outcomeOf,statAction,type StatRow} from '@/lib/encyclopedia/stat-rolls';
 import type {PlayerTracker} from '@/lib/encyclopedia/trackers';
 import {isSingleD20,type RollMode} from '@/lib/rolls';
-import {rollInline} from './rolls';
-import {rollStatFromSheet} from './player-sheet-api';
+import {rollActionInline,rollInline} from './rolls';
+import {rollStatActionFromSheet,rollStatFromSheet} from './player-sheet-api';
 import {askRoll} from '@/lib/roll-dialog';
 import './inventory.css';
 import {GroupHead,useCollapsed} from './group-collapse';
@@ -32,9 +32,17 @@ export function PlayerStatSheet({title,entryId,stats,trackers,memberRef,canRoll,
   const m=anyD20&&!isSingleD20(dice)?'normal':mode;setMode('normal');
   const label=`${title} · ${s.label}${s.rolls.length>1||r.name!=='Roll'?` · ${r.name}`:''}`;
   // On the server the dice come from the stored sheet; the roll dialog's bonus and note go with them.
-  if(server)void askRoll({title:label,formula:dice,mode:m,twice:true}).then(c=>c&&rollStatFromSheet(memberRef!,entryId,s.id,r.name,c.mode,{bonus:c.bonus,note:c.note})).then(x=>{if(x&&x.spent)onChanged();}).catch(e=>setError(e instanceof Error?e.message:'Could not roll. Try again.'));
-  else void rollInline(label,dice,{mode:m,log:true,...(r.need?{outcome:(t:number)=>outcomeOf(t,r.need)}:{})});
+  if(server)void askRoll({title:label,formula:dice,mode:m,twice:true,...(s.description?{description:s.description,fixedDescription:true}:{})}).then(c=>c&&rollStatFromSheet(memberRef!,entryId,s.id,r.name,c.mode,{bonus:c.bonus,note:c.note})).then(x=>{if(x&&x.spent)onChanged();}).catch(e=>setError(e instanceof Error?e.message:'Could not roll. Try again.'));
+  else void rollInline(label,dice,{mode:m,log:true,description:s.description,...(r.need?{outcome:(t:number)=>outcomeOf(t,r.need)}:{})});
  };
+ /** A stat whose rolls go together (Attack and Damage): one dialog, then every roll at once on one card. */
+ const rollAll=(s:StatRow,parts:{name:string;formula:string}[])=>{
+  setError('');const m=mode;setMode('normal');
+  const label=`${title} · ${s.label}`;
+  if(server)void askRoll({title:label,formula:parts[0].formula,mode:m,parts,...(s.description?{description:s.description,fixedDescription:true}:{})}).then(c=>c&&rollStatActionFromSheet(memberRef!,entryId,s.id,c.mode,{bonus:c.bonus,note:c.note,bonusTo:c.bonusTo})).then(x=>{if(x&&x.spent)onChanged();}).catch(e=>setError(e instanceof Error?e.message:'Could not roll. Try again.'));
+  else void rollActionInline(label,parts,{mode:m,log:true,description:s.description,outcomes:(i,t)=>outcomeOf(t,s.rolls[i].need)});
+ };
+ const tip=(s:StatRow)=>s.description?`\n\n${s.description.length>300?s.description.slice(0,299).trimEnd()+'…':s.description}`:'';
  return <div className="stat-sheet player-stat-sheet">
   {anyRoll&&<div className="stat-sheet-tools">
    <p className="aside-hint">{server?`Your rolls appear in the roll log and in the campaign’s Discord channel as ${title}.`:'Rolls here stay on this device.'}</p>
@@ -65,8 +73,11 @@ export function PlayerStatSheet({title,entryId,stats,trackers,memberRef,canRoll,
       <span className="stat-main"><span className="store-name">{s.description?<button type="button" className="inv-name" aria-expanded={open.has(s.id)} title={s.description} onClick={()=>setOpen(o=>{const n=new Set(o);if(n.has(s.id))n.delete(s.id);else n.add(s.id);return n;})}>{open.has(s.id)?<ChevronDown size={14}/>:<ChevronRight size={14}/>}<span>{s.label}</span><Info size={12} className="stat-info" aria-label="Has a description"/></button>:<strong className="inv-name stat-read-name">{s.label}</strong>}</span>{s.note&&<span className="stat-sub">{s.note}</span>}</span>
       {s.type!=='textarea'&&s.type!=='none'&&<span className="stat-value stat-read-value">{shown(s.value)}{s.worked!==undefined&&<span className="stat-worked">{signed(s.worked)}</span>}</span>}
       <span className="stat-actions">
-       {s.rolls.map(r=>r.dice&&<button type="button" key={r.name} className="roll-chip stat-roll-chip" disabled={short}
-        title={short?(tracker?`Needs ${s.spend!.n} ${tracker.label}; ${tracker.value} left`:`Needs a ${s.spend!.tracker} tracker on this character`):`Roll ${r.dice}${r.need?`, needs ${r.need.n} ${r.need.op==='atLeast'?'or more':'or under'}`:''}${s.spend&&server?`, spends ${s.spend.n} ${s.spend.tracker}`:''}`}
+       {(()=>{const action=statAction(s.together,s.rolls);return action&&<button type="button" className="roll-chip stat-roll-chip stat-action-chip" disabled={short}
+        title={short?(tracker?`Needs ${s.spend!.n} ${tracker.label}; ${tracker.value} left`:`Needs a ${s.spend!.tracker} tracker on this character`):`Roll ${action.map(p=>`${p.name} ${p.formula}`).join(' and ')} together${s.spend&&server?`, spends ${s.spend.n} ${s.spend.tracker}`:''}${tip(s)}`}
+        onClick={()=>rollAll(s,action)}><Dices size={12} aria-hidden="true"/>{action.map(p=>p.name).join(' + ')}<span className="stat-dice">{action.map(p=>p.formula).join(' · ')}</span></button>;})()}
+       {!statAction(s.together,s.rolls)&&s.rolls.map(r=>r.dice&&<button type="button" key={r.name} className="roll-chip stat-roll-chip" disabled={short}
+        title={short?(tracker?`Needs ${s.spend!.n} ${tracker.label}; ${tracker.value} left`:`Needs a ${s.spend!.tracker} tracker on this character`):`Roll ${r.dice}${r.need?`, needs ${r.need.n} ${r.need.op==='atLeast'?'or more':'or under'}`:''}${s.spend&&server?`, spends ${s.spend.n} ${s.spend.tracker}`:''}${tip(s)}`}
         onClick={()=>roll(s,r,r.dice!)}><Dices size={12} aria-hidden="true"/>{r.name}<span className="stat-dice">{r.dice}{r.need?` ${r.need.op==='atLeast'?'≥':'≤'} ${r.need.n}`:''}</span></button>)}
        {s.spend&&<small className={`stat-spend${short?' short':''}`}>−{s.spend.n} {tracker?.label??s.spend.tracker}{tracker?` (${tracker.value} left)`:''}</small>}
       </span>
