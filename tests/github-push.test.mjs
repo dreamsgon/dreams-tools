@@ -239,9 +239,10 @@ test('the key store: per repository, guarded, forgotten on request',()=>{
 test('default commit message and the stored last push',()=>{
   const w=structuredClone(ws);
   assert.equal(defaultCommitMessage(w,cid),'Session 1: A light in the fog');
-  w.entries.push({id:'s2',worldId:'demo-world',campaignId:cid,parentId:null,title:'The drowned bell',kind:'session',body:'',updatedAt:'2026-12-01T10:00:00.000Z'});
+  // Far-future dates: the demo's own session is dated when the demo is built, so dates near today stop being the latest.
+  w.entries.push({id:'s2',worldId:'demo-world',campaignId:cid,parentId:null,title:'The drowned bell',kind:'session',body:'',updatedAt:'2999-12-01T10:00:00.000Z'});
   assert.equal(defaultCommitMessage(w,cid),'Session 2: The drowned bell');
-  w.entries.push({id:'s3',worldId:'demo-world',campaignId:cid,parentId:null,title:'Session 9: Salt',kind:'session',body:'',updatedAt:'2026-12-02T10:00:00.000Z'});
+  w.entries.push({id:'s3',worldId:'demo-world',campaignId:cid,parentId:null,title:'Session 9: Salt',kind:'session',body:'',updatedAt:'2999-12-02T10:00:00.000Z'});
   assert.equal(defaultCommitMessage(w,cid),'Session 9: Salt');
   const none=structuredClone(ws);none.entries=none.entries.filter(e=>e.kind!=='session');assert.equal(defaultCommitMessage(none,cid),'Update The Salt Road');
   assert.equal(lastPushKey('c1'),'rpg-tools:rp-last-push:c1');
