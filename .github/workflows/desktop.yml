@@ -40,5 +40,7 @@ jobs:
         with:
           name: GameMasterOS-folder
           path: desktop/dist/win-unpacked/
+          # The bundled server lives in resources/app-server/.next, which upload-artifact skips unless told otherwise.
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
