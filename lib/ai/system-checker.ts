@@ -3,7 +3,7 @@
  * of the GM's API-key connections and brings back findings. Works like the world map check (`world-checker.ts`): pages
  * are read as that connection may see them, nothing is saved, and the tokens count against the connection's monthly limit.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { addUsage, listConnections, overLimit, publicApi, targetFor, type KeyUse } from "../mcp/connections.ts";
 import { loadContext } from "../mcp/load.ts";
 import { runOnce, ProviderError } from "./chat.ts";
@@ -13,7 +13,7 @@ import { readSystemCheck, SYSTEM_SYSTEM, systemCheckPrompt, systemCheckTool, typ
 const kindWord = (k: string) => k === "faction" ? "organization" : k;
 
 /** Checks a star system with a campaign's API-key connection. */
-export async function checkSystem(bucket: S3Bucket, owner: string, campaignId: string, use: KeyUse, r: SystemCheckRequest, fetchImpl: typeof fetch = fetch) {
+export async function checkSystem(bucket: AppBucket, owner: string, campaignId: string, use: KeyUse, r: SystemCheckRequest, fetchImpl: typeof fetch = fetch) {
   const c = (await listConnections(bucket, owner, campaignId)).find(x => x.id === use.connectionId);
   if (!c?.api) throw Error("That AI connection was removed.");
   if (overLimit(c.api)) throw Error(`${c.name} has used this month's ${c.api.limit!.toLocaleString("en-US")} tokens. Raise the limit under What it may do.`);

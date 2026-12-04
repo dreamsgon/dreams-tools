@@ -3,7 +3,7 @@
  * connection may see it, gives the AI the same tools (and the same Do it / Ask me / Off choices) as
  * the hosted MCP server, and counts the tokens against the monthly limit.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { addUsage, listConnections, overLimit, publicApi, targetFor, type KeyUse } from "../mcp/connections.ts";
 import { loadContext } from "../mcp/load.ts";
 import { callTool, listTools, serverInstructions } from "../mcp/tools.ts";
@@ -40,7 +40,7 @@ export function cleanHistory(v: unknown): ChatTurn[] {
  * `opts.model` asks with another of the connection's provider's models, for this turn only; `opts.folder` is the folder a
  * new chat starts in.
  */
-export async function chatTurn(bucket: S3Bucket, owner: string, campaignId: string, use: KeyUse, history: ChatTurn[], scene?: string, fetchImpl: typeof fetch = fetch, chatId?: unknown, opts: { model?: unknown; folder?: unknown } = {}) {
+export async function chatTurn(bucket: AppBucket, owner: string, campaignId: string, use: KeyUse, history: ChatTurn[], scene?: string, fetchImpl: typeof fetch = fetch, chatId?: unknown, opts: { model?: unknown; folder?: unknown } = {}) {
   const c = (await listConnections(bucket, owner, campaignId)).find(x => x.id === use.connectionId);
   if (!c?.api) throw Error("That AI connection was removed.");
   if (overLimit(c.api)) throw Error(`${c.name} has used this month's ${c.api.limit!.toLocaleString("en-US")} tokens. Raise the limit under What it may do.`);

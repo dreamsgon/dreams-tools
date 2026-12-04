@@ -4,13 +4,13 @@
  * forum's connection (its tokens count against that connection's monthly limit), or the asker's own AI from Account
  * settings › AI on this device.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { addUsage, listConnections, overLimit, ownTarget, targetFor, usedNow } from "../mcp/connections.ts";
 import { runOnce, ProviderError } from "./chat.ts";
 import { ForumError } from "../forum/model.ts";
 import type { Deps } from "../forum/request.ts";
 
-export function forumAi(bucket: S3Bucket): NonNullable<Deps["ai"]> {
+export function forumAi(bucket: AppBucket): NonNullable<Deps["ai"]> {
   return {
     async connections(owner, campaignId) {
       return (await listConnections(bucket, owner, campaignId)).flatMap(c => c.api ? [{ id: c.id, name: c.name, model: c.api.model, used: usedNow(c.api), limit: c.api.limit }] : []);

@@ -3,7 +3,7 @@
  * connection (with the arguments as suggested, or as the GM changed them), Skip drops it. Either way
  * it leaves the waiting list, and the AI can read what happened with check_suggestions.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { readActivity, updateActivity } from "./activity.ts";
 import { listConnections, permsOf } from "./connections.ts";
 import { loadContext } from "./load.ts";
@@ -12,7 +12,7 @@ import { callTool } from "./tools.ts";
 const MAX_ARGS = 8000;
 
 /** Runs or drops one waiting suggestion. Returns what happened, in a line for the GM. */
-export async function decideSuggestion(bucket: S3Bucket, owner: string, campaignId: string, id: unknown, how: "approve" | "skip", changed?: unknown): Promise<string> {
+export async function decideSuggestion(bucket: AppBucket, owner: string, campaignId: string, id: unknown, how: "approve" | "skip", changed?: unknown): Promise<string> {
   const entry = (await readActivity(bucket, owner, campaignId)).entries.find(e => e.id === id && e.waiting);
   if (!entry) throw Error("That suggestion is gone. Reload the panel.");
   if (entry.decided) throw Error(entry.decided === "approved" ? "That was already approved." : "That was already skipped.");

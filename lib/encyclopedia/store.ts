@@ -1,4 +1,4 @@
-import type { S3Bucket } from '../storage.ts';
+import type { AppBucket } from '../storage-types.ts';
 import { z } from 'zod';
 import { emptyWorkspace, entrySchema, workspaceSchema, playerCampaign, type Workspace } from './world-model.ts';
 import { librarySchema, emptyLibrary, LIBRARY_LIMIT, type TableLibrary } from './tables.ts';
@@ -54,8 +54,8 @@ export const encyclopediaPrefix = (owner: string) => `users/${encodeURIComponent
 type LinkKind = 'player' | 'agent';
 type Grant = { owner: string; campaignId: string; hash: string };
 export class EncyclopediaStore {
-  readonly bucket: S3Bucket;
-  constructor(bucket: S3Bucket) { this.bucket = bucket; }
+  readonly bucket: AppBucket;
+  constructor(bucket: AppBucket) { this.bucket = bucket; }
   /** The Wiki as one workspace, joined from its parts (or read from the single file an account had before they were split). */
   async read(owner: string) {
     const { data, revision, etag, limit, total } = await this.stored(owner);

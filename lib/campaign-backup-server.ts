@@ -11,7 +11,7 @@
  * Duplicating is a backup imported straight back, without the ZIP: `duplicateCampaign` adds the copy and lists the
  * original's files, and the browser then moves those across with `files` and `importFiles`, as an import would.
  */
-import type { S3Bucket } from "./storage.ts";
+import type { AppBucket } from "./storage-types.ts";
 import { campaignSession, readBoth, summaryOf, type Session } from "./campaigns-server.ts";
 import { rowByKey } from "./campaign-links.ts";
 import { saveWorkspace } from "./workspace-storage.ts";
@@ -73,7 +73,7 @@ const asRefs = (v: unknown): ImageRef[] => {
 
 /* ---- Backup ---- */
 
-async function backupData(s: Session, bucket: S3Bucket, both: Awaited<ReturnType<typeof readBoth>>, key: string, now = new Date()) {
+async function backupData(s: Session, bucket: AppBucket, both: Awaited<ReturnType<typeof readBoth>>, key: string, now = new Date()) {
   const row = rowOf(both, key), eid = row.encyclopedia?.id ?? null, mid = row.maptable?.id ?? null;
   // A campaign's archived maps go in its backup (and its copy, and the copy kept when it is deleted) like its live ones.
   const map = both.map && mid ? await withArchivedMaps(bucket, s.prefix, both.map.workspace, c => c !== null && mapSubtree(both.map!.workspace, mid).has(c)) : both.map?.workspace ?? null;
@@ -89,7 +89,7 @@ async function backupData(s: Session, bucket: S3Bucket, both: Awaited<ReturnType
 }
 
 /** The files a campaign has beside its workspaces, and the pictures its forum adds. */
-async function campaignFiles(s: Session, bucket: S3Bucket, backup: CampaignBackup) {
+async function campaignFiles(s: Session, bucket: AppBucket, backup: CampaignBackup) {
   const eid = backup.encyclopedia?.campaignId;
   if (!eid) return { files: [] as string[], images: [] as ImageRef[] };
   const files: string[] = [], images: ImageRef[] = [];
@@ -115,7 +115,7 @@ function notArchived(both: Awaited<ReturnType<typeof readBoth>>, key: string) {
   if (eid && both.book.data.campaigns.find(c => c.id === eid)?.archived) throw new Error("This campaign is archived. Bring it back in the Wiki's Settings, Storage, first.");
 }
 /** The first step of a backup: the campaign's data, the files to read next and the pictures to fetch. */
-export async function startBackup(s: Session, bucket: S3Bucket, key: string) {
+export async function startBackup(s: Session, bucket: AppBucket, key: string) {
   const both = await readBoth(s);
   notArchived(both, key);
   const backup = await backupData(s, bucket, both, key);
@@ -125,7 +125,7 @@ export async function startBackup(s: Session, bucket: S3Bucket, key: string) {
 }
 
 /** A batch of the campaign's files, as text; null for one that is not there. */
-export async function readFiles(s: Session, bucket: S3Bucket, key: string, paths: unknown) {
+export async function readFiles(s: Session, bucket: AppBucket, key: string, paths: unknown) {
   if (!Array.isArray(paths) || paths.length > 200) throw new Error("Ask for at most 200 files at a time.");
   const both = await readBoth(s), row = rowOf(both, key), eid = row.encyclopedia?.id;
   if (!eid) throw new Error("Only a campaign with a Wiki has files.");
@@ -138,7 +138,7 @@ export async function readFiles(s: Session, bucket: S3Bucket, key: string, paths
 }
 
 /** Addresses, good for five minutes, for a batch of pictures; null for one that is not in this account. */
-export async function imageUrls(s: Session, bucket: S3Bucket, refs: unknown) {
+export async function imageUrls(s: Session, bucket: AppBucket, refs: unknown) {
   const urls = await each(asRefs(refs), async ref => {
     if (!isImageId(ref.id)) return null;
     const k = imageKey(s, ref);
@@ -150,13 +150,13 @@ export async function imageUrls(s: Session, bucket: S3Bucket, refs: unknown) {
 /* ---- Import ---- */
 
 /** Which of these pictures the account already has. */
-export async function haveImages(s: Session, bucket: S3Bucket, refs: unknown) {
+export async function haveImages(s: Session, bucket: AppBucket, refs: unknown) {
   const found = await each(asRefs(refs), async ref => isImageId(ref.id) && await bucket.head(imageKey(s, ref)) ? ref : null);
   return { have: found.filter(Boolean) };
 }
 
 /** Stores one picture from a backup under its own id, uploaded to the account's staging area first. An existing one is kept. */
-export async function putImage(s: Session, bucket: S3Bucket, body: { tool?: unknown; id?: unknown; transferId?: unknown }) {
+export async function putImage(s: Session, bucket: AppBucket, body: { tool?: unknown; id?: unknown; transferId?: unknown }) {
   const ref = asRefs([body])[0];
   if (!isImageId(ref.id)) throw new Error("Invalid picture id.");
   const transfer = await readTransfer(bucket, s.prefix, "image", body.transferId);
@@ -169,14 +169,14 @@ export async function putImage(s: Session, bucket: S3Bucket, body: { tool?: unkn
 }
 
 /** Adds the backup as a new campaign. Returns its key and the new ids the files must use. */
-export async function importCampaign(s: Session, bucket: S3Bucket, input: unknown) {
+export async function importCampaign(s: Session, bucket: AppBucket, input: unknown) {
   const checked = checkBackup(input);
   if (!checked.ok) throw new Error(checked.error);
   return addCampaign(s, bucket, await readBoth(s), checked.backup, {}, "Some of the data in this backup is damaged or from a newer version, so nothing was imported.");
 }
 
 /** Saves a backup as a new campaign beside the others (an import, or a duplicate). */
-async function addCampaign(s: Session, bucket: S3Bucket, both: Awaited<ReturnType<typeof readBoth>>, backup: CampaignBackup, options: ImportOptions, damaged: string) {
+async function addCampaign(s: Session, bucket: AppBucket, both: Awaited<ReturnType<typeof readBoth>>, backup: CampaignBackup, options: ImportOptions, damaged: string) {
   const tablesNow = await s.book.readTables(s.owner);
   let plan: ReturnType<typeof planImport>;
   try { plan = planImport(backup, { map: both.map?.workspace ?? null, book: both.book.data, tables: tablesNow.data }, undefined, options); }
@@ -204,7 +204,7 @@ export type DuplicateOptions = { name: string; copyWorld: boolean; posts: boolea
  * the copy's key, the new ids, and the original's files for the browser to copy across next (`files`, then
  * `importFiles`).
  */
-export async function duplicateCampaign(s: Session, bucket: S3Bucket, key: string, input: Record<string, unknown>) {
+export async function duplicateCampaign(s: Session, bucket: AppBucket, key: string, input: Record<string, unknown>) {
   const options: DuplicateOptions = { name: typeof input.name === "string" ? input.name : "", copyWorld: input.copyWorld === true, posts: input.posts === true, chats: input.chats === true };
   if (!options.name.trim()) throw new Error("Give the copy a name.");
   const both = await readBoth(s), row = rowOf(both, key);
@@ -217,7 +217,7 @@ export async function duplicateCampaign(s: Session, bucket: S3Bucket, key: strin
 }
 
 /** Writes a batch of an imported campaign's files (already given their new ids). A file that is already there is left alone. */
-export async function importFiles(s: Session, bucket: S3Bucket, campaignId: unknown, files: unknown) {
+export async function importFiles(s: Session, bucket: AppBucket, campaignId: unknown, files: unknown) {
   if (typeof campaignId !== "string" || !Array.isArray(files) || files.length > 200) throw new Error("Send at most 200 files at a time.");
   const { data } = await s.book.read(s.owner);
   if (!data.campaigns.some(c => c.id === campaignId)) throw new Error("That campaign no longer exists. Reload the page.");
@@ -258,7 +258,7 @@ export const deletedKey = (owner: string, campaignId: string, now: Date) => ency
  * pictures, which stay in the account) is kept privately first; then its maps, pages and tables go, and every key,
  * link and member that reached it is cut off. Files beside it (forum, AI chats, transcripts) are deleted last.
  */
-export async function deleteCampaign(s: Session, bucket: S3Bucket, key: string, confirm: unknown, now = new Date()) {
+export async function deleteCampaign(s: Session, bucket: AppBucket, key: string, confirm: unknown, now = new Date()) {
   const both = await readBoth(s), row = rowOf(both, key);
   if (typeof confirm !== "string" || confirm.trim().toLocaleLowerCase() !== row.name.trim().toLocaleLowerCase()) throw new Error(`Type the campaign's name, ${row.name}, to delete it.`);
   // An archived Wiki campaign's pages aren't in the Wiki, so the copy kept below would miss them.

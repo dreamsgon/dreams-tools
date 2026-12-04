@@ -3,7 +3,7 @@
  * A key reaches that campaign and the Maptable campaign it is paired with, at one level.
  * Only a hash of each key is stored. The key is shown once, inside the connector URL.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { encyclopediaPrefix, hashToken } from "../encyclopedia/store.ts";
 import { levels, type Level } from "./tools.ts";
 import { cleanPerms, fillPerms, fromLevel, isMode, levelFor, modeOf, presets, type Perms } from "./permissions.ts";
@@ -60,14 +60,14 @@ export function chatConnections(list: Connection[]) {
 }
 
 /** Makes one API-key connection the AI that new chats ask first, for the whole campaign on every device. */
-export async function setChatDefault(bucket: S3Bucket, owner: string, campaignId: string, id: unknown) {
+export async function setChatDefault(bucket: AppBucket, owner: string, campaignId: string, id: unknown) {
   const list = await listConnections(bucket, owner, campaignId), c = list.find(x => x.id === id);
   if (!c?.api) throw Error("That AI connection was removed.");
   await writeConnections(bucket, owner, campaignId, list.map(x => { const { chatDefault: _was, ...rest } = x; return x === c ? { ...rest, chatDefault: true as const } : rest; }));
   return c.name;
 }
 
-export async function listConnections(bucket: S3Bucket, owner: string, campaignId: string): Promise<Connection[]> {
+export async function listConnections(bucket: AppBucket, owner: string, campaignId: string): Promise<Connection[]> {
   const object = await bucket.get(listPath(owner, campaignId));
   if (!object) return [];
   const saved = await object.json<{ connections?: Connection[] }>();
@@ -75,7 +75,7 @@ export async function listConnections(bucket: S3Bucket, owner: string, campaignI
 }
 /** Every write leaves out any saved API key, so a key saved before keys moved to devices goes with the first change. */
 const withoutKey = (c: Connection): Connection => { if (!c.api?.key) return c; const { key: _gone, ...api } = c.api; return { ...c, api }; };
-async function writeConnections(bucket: S3Bucket, owner: string, campaignId: string, connections: Connection[]) {
+async function writeConnections(bucket: AppBucket, owner: string, campaignId: string, connections: Connection[]) {
   await bucket.put(listPath(owner, campaignId), JSON.stringify({ connections: connections.map(withoutKey) }), { httpMetadata: { contentType: "application/json" } });
 }
 
@@ -84,7 +84,7 @@ async function writeConnections(bucket: S3Bucket, owner: string, campaignId: str
  * Keys that can't be opened any more are dropped too; the GM pastes those again. After this the campaign's
  * connections hold no keys at all.
  */
-export async function claimStoredKeys(bucket: S3Bucket, owner: string, campaignId: string): Promise<{ id: string; key: string }[]> {
+export async function claimStoredKeys(bucket: AppBucket, owner: string, campaignId: string): Promise<{ id: string; key: string }[]> {
   const list = await listConnections(bucket, owner, campaignId);
   if (!list.some(c => c.api?.key)) return [];
   const moved = list.flatMap(c => {
@@ -118,7 +118,7 @@ export function ownTarget(v: unknown) {
   return { provider: o.provider, ...(o.provider === "other" ? { baseUrl: cleanBaseUrl(o.baseUrl) } : {}), key: cleanApiKey(o.apiKey), model: cleanModel(o.model), name: providerOf(o.provider).ai };
 }
 
-export async function createConnection(bucket: S3Bucket, owner: string, campaignId: string, name: unknown, how: unknown, now = new Date()) {
+export async function createConnection(bucket: AppBucket, owner: string, campaignId: string, name: unknown, how: unknown, now = new Date()) {
   const { level, perms } = chosen(how);
   const label = cleanName(name), list = await listConnections(bucket, owner, campaignId);
   if (list.length >= MAX_CONNECTIONS) throw Error(`A campaign can have ${MAX_CONNECTIONS} AI connections. Revoke one first.`);
@@ -143,7 +143,7 @@ export function cleanApi(input: { provider: unknown; baseUrl?: unknown; model: u
 }
 
 /** A connection that uses the GM's own API key. It has no rpg_ key, so nothing can reach it from outside. */
-export async function createApiConnection(bucket: S3Bucket, owner: string, campaignId: string, name: unknown, how: unknown, api: ApiSettings, now = new Date()) {
+export async function createApiConnection(bucket: AppBucket, owner: string, campaignId: string, name: unknown, how: unknown, api: ApiSettings, now = new Date()) {
   const { level, perms } = chosen(how);
   const label = name === undefined || name === "" ? providerOf(api.provider).ai : cleanName(name), list = await listConnections(bucket, owner, campaignId);
   if (list.length >= MAX_CONNECTIONS) throw Error(`A campaign can have ${MAX_CONNECTIONS} AI connections. Remove one first.`);
@@ -153,7 +153,7 @@ export async function createApiConnection(bucket: S3Bucket, owner: string, campa
 }
 
 /** Changes the model or monthly limit of an API connection, or notes a new key's last four characters (the key stays on the device). */
-export async function updateApi(bucket: S3Bucket, owner: string, campaignId: string, id: unknown, changes: { model?: unknown; limit?: unknown; apiKey?: unknown; last4?: unknown; baseUrl?: unknown }) {
+export async function updateApi(bucket: AppBucket, owner: string, campaignId: string, id: unknown, changes: { model?: unknown; limit?: unknown; apiKey?: unknown; last4?: unknown; baseUrl?: unknown }) {
   const list = await listConnections(bucket, owner, campaignId), c = list.find(x => x.id === id);
   if (!c?.api) throw Error("That connection was already removed.");
   const api = { ...c.api };
@@ -168,7 +168,7 @@ export async function updateApi(bucket: S3Bucket, owner: string, campaignId: str
 }
 
 /** Counts tokens against this month's limit. Returns the connection as it is now. */
-export async function addUsage(bucket: S3Bucket, owner: string, campaignId: string, id: string, tokens: number, now = new Date()) {
+export async function addUsage(bucket: AppBucket, owner: string, campaignId: string, id: string, tokens: number, now = new Date()) {
   const list = await listConnections(bucket, owner, campaignId), c = list.find(x => x.id === id);
   if (!c?.api) return null;
   const month = thisMonth(now), api = { ...c.api, month, used: usedNow(c.api, now) + Math.max(0, Math.round(tokens)) };
@@ -180,7 +180,7 @@ export async function addUsage(bucket: S3Bucket, owner: string, campaignId: stri
 /** True when the connection has used up this month's tokens. */
 export const overLimit = (a: ApiSettings, now = new Date()) => a.limit !== null && usedNow(a, now) >= a.limit;
 
-export async function updateConnection(bucket: S3Bucket, owner: string, campaignId: string, id: unknown, changes: { level?: unknown; name?: unknown; perms?: unknown }) {
+export async function updateConnection(bucket: AppBucket, owner: string, campaignId: string, id: unknown, changes: { level?: unknown; name?: unknown; perms?: unknown }) {
   const list = await listConnections(bucket, owner, campaignId), at = list.findIndex(c => c.id === id);
   if (at < 0) throw Error("That connection was already revoked.");
   const next = { ...list[at] };
@@ -195,7 +195,7 @@ export async function updateConnection(bucket: S3Bucket, owner: string, campaign
  * A new link for an app connection: a fresh key replaces the old one, which stops working at once. Its name, mode and
  * history stay. For a link that was lost, pasted somewhere it shouldn't be, or set up wrong in the AI app.
  */
-export async function newKey(bucket: S3Bucket, owner: string, campaignId: string, id: unknown) {
+export async function newKey(bucket: AppBucket, owner: string, campaignId: string, id: unknown) {
   const list = await listConnections(bucket, owner, campaignId), c = list.find(x => x.id === id);
   if (!c) throw Error("That connection was already revoked.");
   if (c.api) throw Error("This connection uses your own API key, so it has no link.");
@@ -209,13 +209,13 @@ export async function newKey(bucket: S3Bucket, owner: string, campaignId: string
 }
 
 /** What a connection's key would be granted, for checking it from the GM's side without the key itself. */
-export async function grantOf(bucket: S3Bucket, owner: string, campaignId: string, id: unknown): Promise<KeyGrant> {
+export async function grantOf(bucket: AppBucket, owner: string, campaignId: string, id: unknown): Promise<KeyGrant> {
   const c = (await listConnections(bucket, owner, campaignId)).find(x => x.id === id);
   if (!c) throw Error("That connection was already revoked.");
   return { owner, campaignId, connectionId: c.id, level: c.level, ...(c.perms ? { perms: c.perms } : {}) };
 }
 
-export async function revokeConnection(bucket: S3Bucket, owner: string, campaignId: string, id: unknown) {
+export async function revokeConnection(bucket: AppBucket, owner: string, campaignId: string, id: unknown) {
   const list = await listConnections(bucket, owner, campaignId), gone = list.find(c => c.id === id);
   if (!gone) return false;
   await writeConnections(bucket, owner, campaignId, list.filter(c => c !== gone));
@@ -224,7 +224,7 @@ export async function revokeConnection(bucket: S3Bucket, owner: string, campaign
 }
 
 /** Checks a new-style key. The connection must still be listed with the same hash, so revoking takes effect at once. */
-export async function grantFor(bucket: S3Bucket, key: string, now = new Date()): Promise<KeyGrant | null> {
+export async function grantFor(bucket: AppBucket, key: string, now = new Date()): Promise<KeyGrant | null> {
   const token = KEY.exec(key)?.[1];
   if (!token) return null;
   const hash = await hashToken(token), object = await bucket.get(keyPath(hash));

@@ -3,7 +3,7 @@
  * channels of the Maptable campaign the GM chose (or the paired one), picked by kind in Maptable › Connections.
  * Server only.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { loadWorkspace } from "../workspace-storage.ts";
 import { EncyclopediaStore } from "./store.ts";
 import { discordRollSchema, discordTarget, ownPicture } from "./discord-roll.ts";
@@ -36,7 +36,7 @@ function avatarFor(owner: string, data: Workspace, campaignId: string, who: stri
   return null;
 }
 
-export async function sendEncyclopediaPost(bucket: S3Bucket, owner: string, campaignId: string, post: EncyclopediaPost): Promise<{ skipped: boolean }> {
+export async function sendEncyclopediaPost(bucket: AppBucket, owner: string, campaignId: string, post: EncyclopediaPost): Promise<{ skipped: boolean }> {
   const prefix = `users/${encodeURIComponent(owner)}/`;
   const { data } = await new EncyclopediaStore(bucket).read(owner);
   const target = discordTarget(data, campaignId);
@@ -60,7 +60,7 @@ export async function sendEncyclopediaPost(bucket: S3Bucket, owner: string, camp
 }
 
 /** A roll from the Encyclopedia's roll card, posted when the GM presses Send to Discord (or has Always on). */
-export async function sendDiscordRoll(bucket: S3Bucket, owner: string, input: unknown) {
+export async function sendDiscordRoll(bucket: AppBucket, owner: string, input: unknown) {
   const roll = discordRollSchema.parse(input);
   if (roll.maptableCampaignId) {
     parseDice(roll.formula);
@@ -81,7 +81,7 @@ const tableResultPost = (r: TableResult) => r.oracle ? oraclePost({ ...r.oracle,
  * A table or oracle result, posted to the rolls channel. From the Encyclopedia it goes through the campaign's
  * chosen Maptable campaign; from the Maptable dice tray, straight to the open scene's campaign.
  */
-export async function sendTableResult(bucket: S3Bucket, owner: string, input: unknown): Promise<{ skipped: boolean }> {
+export async function sendTableResult(bucket: AppBucket, owner: string, input: unknown): Promise<{ skipped: boolean }> {
   const v = discordTableSchema.parse(input);
   if (v.campaignId) return sendEncyclopediaPost(bucket, owner, v.campaignId, { kind: "table", result: v.result });
   const prefix = `users/${encodeURIComponent(owner)}/`, maptable = await loadWorkspace(bucket, prefix);

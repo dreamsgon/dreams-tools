@@ -1,6 +1,8 @@
 import { AwsClient } from 'aws4fetch';
 import { createHmac } from 'node:crypto';
-import type { Bucket, ObjectInfo, PutOptions, StoredObject } from './storage-types.ts';
+import type { AppBucket, ObjectInfo, PutOptions, StoredObject } from './storage-types.ts';
+import { LocalBucket } from './local-bucket.ts';
+import { localConfig, localMode } from './local-mode.ts';
 
 export type StorageConfig = { bucket: string; region: string; prefix: string; accessKeyId: string; secretAccessKey: string; sessionToken?: string };
 export function storageConfig(env: NodeJS.ProcessEnv = process.env): StorageConfig {
@@ -22,7 +24,7 @@ const etag = (response: Response) => {
 function info(response: Response): ObjectInfo {
   return { etag: etag(response), size: Number(response.headers.get('content-length') || 0), httpMetadata: { contentType: response.headers.get('content-type') || 'application/octet-stream' } };
 }
-export class S3Bucket implements Bucket {
+export class S3Bucket implements AppBucket {
   private aws: AwsClient;
   readonly config: StorageConfig;
   private fetchImpl?: typeof fetch;
@@ -89,5 +91,6 @@ export class S3Bucket implements Bucket {
     return { url: `https://${this.config.bucket}.s3.${this.config.region}.amazonaws.com/`, fields: { ...fields, policy, 'x-amz-signature': hmac(signing, policy).toString('hex') } };
   }
 }
-export const getBucket = () => new S3Bucket(storageConfig());
+/** S3 on the website; a local folder in the Game Master OS desktop build (lib/local-mode.ts, never on Vercel). */
+export const getBucket = (): AppBucket => localMode() ? new LocalBucket(localConfig()) : new S3Bucket(storageConfig());
 

@@ -1,5 +1,5 @@
 /* Maptable's Discord posts: rolls, initiative (posted once, then kept up to date) and shared maps. Server only. */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import type { Workspace } from "../model.ts";
 import { mapDiscordMessage } from "../map-discord-message.ts";
 import { sceneCampaign } from "../campaign-settings.ts";
@@ -8,7 +8,7 @@ import { readDiscord, postForCampaign } from "./campaign.ts";
 import { mapKind, pickChannel, type MapRoute } from "./settings.ts";
 import { tokenAvatar } from "./avatar.ts";
 
-type Bucket = Pick<S3Bucket, "get" | "put" | "delete">;
+type Bucket = Pick<AppBucket, "get" | "put" | "delete">;
 type Ctx = { bucket: Bucket; prefix: string; workspace: Workspace; fetcher?: typeof fetch };
 
 async function fingerprint(text: string) {

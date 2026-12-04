@@ -12,6 +12,8 @@ Standard Next.js App Router on Vercel's Node.js runtime. `next.config.ts`, `verc
 
 `lib/workspace-storage.ts` retains immutable workspace segments and a manifest at workspace.json as the single atomic commit point. S3 If-None-Match protects initial creation; If-Match protects later revisions. A conditional failure returns a conflict and is never retried unconditionally. No local filesystem storage is used in production.
 
+Game Master OS (docs/GAME_MASTER_OS.md) is the offline desktop build. With `GMOS_LOCAL_MODE=1` (never on Vercel), `getBucket()` returns `LocalBucket` (`lib/local-bucket.ts`), which keeps the same keys as files in a local folder with the same conditional-write rules, and `getAppUser()` returns one local owner. Modules take the `AppBucket` interface (`lib/storage-types.ts`), not the S3 class.
+
 ## Large transfers
 
 `/api/transfers` issues five-minute S3 POST policies for an exact random staging key, MIME type, and byte count. The owner prefix and purpose are server-derived/validated. Browser bytes go directly to S3; `/api/assets` and workspace writes then read the staged content under the authenticated owner's prefix. Workspace content is schema-validated before the manifest commit. Staging cannot write final workspace/settings/agent keys.

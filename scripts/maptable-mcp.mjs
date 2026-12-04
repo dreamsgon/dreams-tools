@@ -26,7 +26,7 @@ export function createMaptableServer({url, key, fetchImpl = fetch}) {
       const data=await response.json();
       if(typeof data?.downloadUrl==='string'){
         const target=new URL(data.downloadUrl);
-        if(target.protocol!=='https:'||target.username||target.password)throw Error('Invalid storage URL.');
+        if((target.protocol!=='https:'&&!(target.protocol==='http:'&&target.origin===base.origin))||target.username||target.password)throw Error('Invalid storage URL.');
         const download=await fetchImpl(target,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(30000)});
         if(!download.ok)throw Error('Campaign download failed.');
         return await download.json();

@@ -13,7 +13,13 @@ test('remembered cookies persist; session cookies expire on browser close; delet
  assert.equal(sessionCookieOptions({maxAge:0},false,true).maxAge,0);
 });
 const userCode=await compile('../lib/app-user.ts');
-const getUser=({result,chat=null,cookie=true})=>new Function('cookies','createServerClient','getChatGPTUser','supabaseUrl','supabaseKey',userCode+';return getAppUser;')(async()=>({getAll:()=>cookie?[{name:'sb-test',value:'untrusted'}]:[]}),()=>({auth:{getUser:async()=>result}}),async()=>chat,supabaseUrl,supabaseKey)();
+const getUser=({result,chat=null,cookie=true,local=false})=>new Function('cookies','createServerClient','getChatGPTUser','supabaseUrl','supabaseKey','localMode','localUser',userCode+';return getAppUser;')(async()=>({getAll:()=>cookie?[{name:'sb-test',value:'untrusted'}]:[]}),()=>({auth:{getUser:async()=>result}}),async()=>chat,supabaseUrl,supabaseKey,()=>local,()=>({userId:'local:owner'}))();
+test('the Game Master OS desktop build signs in its one local owner without Supabase, and only in local mode',async()=>{
+ const supabase={data:{user:{id:'id1',email:'a@example.com',email_confirmed_at:'now',user_metadata:{}}},error:null};
+ assert.equal((await getUser({result:supabase,local:true,cookie:false})).userId,'local:owner');
+ assert.equal((await getUser({result:supabase,local:false,cookie:false})),null);
+ assert.equal((await getUser({result:supabase,local:false})).userId,'supabase:id1');
+});
 test('WebP uploads are on unless the account turned them off',async()=>{
  const user=meta=>({data:{user:{id:'id1',email:'a@example.com',email_confirmed_at:'now',user_metadata:meta}},error:null});
  assert.equal((await getUser({result:user({})})).webpUploads,true);

@@ -13,7 +13,7 @@
  *   account id stays on the server. Opening it checks the member list again every time.
  */
 import { createHmac, hkdfSync, randomBytes } from "node:crypto";
-import type { S3Bucket } from "./storage.ts";
+import type { AppBucket } from "./storage-types.ts";
 import { EncyclopediaStore, encyclopediaPrefix, hashToken } from "./encyclopedia/store.ts";
 import { forumKey } from "./forum/store.ts";
 import { lock, unlock } from "./ai/secret.ts";
@@ -28,7 +28,7 @@ const membershipsKey = (user: string) => `users/${encodeURIComponent(user)}/memb
 const notificationsKey = (user: string) => `users/${encodeURIComponent(user)}/notifications.json`;
 /** The handle a member's browser uses for a campaign they're in. */
 export const memberRef = (owner: string, campaignId: string) => hashToken(`${owner}\n${campaignId}`);
-const put = (bucket: S3Bucket, key: string, value: unknown, etag?: string | null) =>
+const put = (bucket: AppBucket, key: string, value: unknown, etag?: string | null) =>
   bucket.put(key, JSON.stringify(value), { onlyIf: etag === undefined ? undefined : etag ? { etagMatches: etag } : { etagDoesNotMatch: "*" }, httpMetadata: { contentType: "application/json" } });
 
 /** Emails and internet addresses are only ever kept as keyed hashes, so a ban can match them without storing them. */
@@ -49,8 +49,8 @@ export type Who = { userId: string; displayName: string; email: string; ip: stri
 const seen = (who: Who) => ({ userId: who.userId, ...(who.email ? { email: seenHash("email", who.email) } : {}), ...(who.ip ? { ip: seenHash("ip", who.ip) } : {}) });
 
 export class MemberStore {
-  private bucket: S3Bucket;
-  constructor(bucket: S3Bucket) { this.bucket = bucket; }
+  private bucket: AppBucket;
+  constructor(bucket: AppBucket) { this.bucket = bucket; }
 
   async read(owner: string, campaignId: string): Promise<{ list: MemberList; etag: string | null }> {
     const object = await this.bucket.get(listKey(owner, campaignId));

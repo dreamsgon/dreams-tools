@@ -3,7 +3,9 @@ export async function readJsonResponse<T>(response: Response, request: typeof fe
   const value = await response.json();
   if (response.ok && typeof value?.downloadUrl === 'string') {
     const url = new URL(value.downloadUrl);
-    if (url.protocol !== 'https:' || url.username || url.password) throw Error('Invalid download address.');
+    // Game Master OS serves its own links from this same local origin over http (lib/local-bucket.ts).
+    const local = typeof location !== 'undefined' && url.origin === location.origin && ['127.0.0.1', 'localhost'].includes(url.hostname);
+    if ((url.protocol !== 'https:' && !local) || url.username || url.password) throw Error('Invalid download address.');
     const download = await request(url.toString(), { credentials: 'omit', cache: 'no-store', redirect: 'error' });
     if (!download.ok) throw Error('Download expired or failed. Reload and try again.');
     return download.json();

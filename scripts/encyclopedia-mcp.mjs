@@ -14,7 +14,7 @@ export function createEncyclopediaServer({url,key,fetchImpl=fetch}){
    const response=await fetchImpl(new URL('/api/encyclopedia/mcp',origin),{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
    if(!response.ok)throw Error(`Encyclopedia request failed (${response.status}); check the campaign key and hosting access.`);
    let data=await response.json();
-   if(typeof data.downloadUrl==='string'){const target=new URL(data.downloadUrl);if(target.protocol!=='https:'||target.username||target.password)throw Error('Invalid download URL.');const download=await fetchImpl(target,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(30000)});if(!download.ok)throw Error('Campaign download failed.');data=await download.json();}
+   if(typeof data.downloadUrl==='string'){const target=new URL(data.downloadUrl);if((target.protocol!=='https:'&&!(target.protocol==='http:'&&target.origin===origin.origin))||target.username||target.password)throw Error('Invalid download URL.');const download=await fetchImpl(target,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(30000)});if(!download.ok)throw Error('Campaign download failed.');data=await download.json();}
    if(!data.result?.content)throw Error(data.error?.message??'Invalid encyclopedia response.');
    return data.result;
   }catch(error){return {content:[{type:'text',text:error.message}],isError:true};}
