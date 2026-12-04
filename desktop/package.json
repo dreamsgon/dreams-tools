@@ -1,0 +1,14 @@
+{
+  "name": "game-master-os",
+  "productName": "Game Master OS",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline desktop build of RPG Tools. See docs/GAME_MASTER_OS.md.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.6.1"
+  }
+}

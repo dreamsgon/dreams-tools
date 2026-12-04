@@ -4,7 +4,7 @@
  * see them (a connection kept to what players see never reads GM-only pages or secrets). Saves nothing; counts the
  * tokens against the connection's monthly limit.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { addUsage, listConnections, overLimit, publicApi, targetFor, type KeyUse } from "../mcp/connections.ts";
 import { loadContext } from "../mcp/load.ts";
 import { runOnce, ProviderError } from "./chat.ts";
@@ -13,7 +13,7 @@ import { pageText, readWorldCheck, WORLD_SYSTEM, worldCheckPrompt, worldCheckToo
 const kindWord = (k: string) => k === "faction" ? "organization" : k;
 
 /** Checks a world with a campaign's API-key connection. */
-export async function checkWorld(bucket: S3Bucket, owner: string, campaignId: string, use: KeyUse, r: WorldCheckRequest, fetchImpl: typeof fetch = fetch) {
+export async function checkWorld(bucket: AppBucket, owner: string, campaignId: string, use: KeyUse, r: WorldCheckRequest, fetchImpl: typeof fetch = fetch) {
   const c = (await listConnections(bucket, owner, campaignId)).find(x => x.id === use.connectionId);
   if (!c?.api) throw Error("That AI connection was removed.");
   if (overLimit(c.api)) throw Error(`${c.name} has used this month's ${c.api.limit!.toLocaleString("en-US")} tokens. Raise the limit under What it may do.`);

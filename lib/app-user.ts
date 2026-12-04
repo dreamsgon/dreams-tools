@@ -1,12 +1,15 @@
 import {cookies} from "next/headers";
 import {createServerClient} from "@supabase/ssr";
 import {supabaseUrl,supabaseKey} from "./supabase-config";
+import {localMode,localUser} from "./local-mode";
 /** The name others see: a chosen display name, else the registration username, else the email. */
 export function profileName(meta:Record<string,unknown>|undefined,email:string|undefined){
   const pick=(v:unknown)=>typeof v==="string"&&v.trim()?v.trim():"";
   return (pick(meta?.display_name)||pick(meta?.username)||email||"Player").slice(0,80);
 }
 export async function getAppUser() {
+  // Game Master OS desktop build: one local owner, no sign-in. localMode() is always false on Vercel.
+  if(localMode())return localUser();
   const jar=await cookies();
   if(jar.getAll().some(c=>c.name.startsWith("sb-"))) {
     const client=createServerClient(supabaseUrl,supabaseKey,{cookies:{getAll:()=>jar.getAll(),setAll:()=>{}}});

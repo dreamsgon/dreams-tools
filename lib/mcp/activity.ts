@@ -2,7 +2,7 @@
  * The AI activity log: one list per campaign of what AI connections changed, newest first, with what
  * each change replaced so the GM can undo it. Also holds the campaign's "paused" switch.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { stable } from "../stable-json.ts";
 export { stable };
 import { encyclopediaPrefix } from "../encyclopedia/store.ts";
@@ -60,7 +60,7 @@ export function undoChanges(full: Workspace, changes: PageChange[]) {
   return { next: { ...full, entries }, kept };
 }
 
-export async function readActivity(bucket: S3Bucket, owner: string, campaignId: string): Promise<ActivityLog & { etag: string | null }> {
+export async function readActivity(bucket: AppBucket, owner: string, campaignId: string): Promise<ActivityLog & { etag: string | null }> {
   const object = await bucket.get(path(owner, campaignId));
   if (!object) return { paused: false, entries: [], etag: null };
   const saved = await object.json<Partial<ActivityLog>>();
@@ -68,7 +68,7 @@ export async function readActivity(bucket: S3Bucket, owner: string, campaignId: 
 }
 
 /** Changes the log with a compare-and-swap, retrying when two writes meet. */
-export async function updateActivity(bucket: S3Bucket, owner: string, campaignId: string, edit: (log: ActivityLog) => ActivityLog) {
+export async function updateActivity(bucket: AppBucket, owner: string, campaignId: string, edit: (log: ActivityLog) => ActivityLog) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const { etag, ...log } = await readActivity(bucket, owner, campaignId);
     const next = edit(log);
@@ -79,7 +79,7 @@ export async function updateActivity(bucket: S3Bucket, owner: string, campaignId
   throw Error("The AI activity log is busy. Try again.");
 }
 
-export const logActivity = (bucket: S3Bucket, owner: string, campaignId: string, entry: ActivityEntry) =>
+export const logActivity = (bucket: AppBucket, owner: string, campaignId: string, entry: ActivityEntry) =>
   updateActivity(bucket, owner, campaignId, log => ({ ...log, entries: [entry, ...log.entries] }));
 
 /** What the panel shows: suggestions waiting for the GM, then what was done, without the stored copies of pages. */

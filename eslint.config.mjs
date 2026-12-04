@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     ".sites-runtime/**",
     "outputs/**",
     "work/**",
+    // The Electron shell is CommonJS run by Electron, not part of the Next app.
+    "desktop/**",
   ]),
   {
     rules: {

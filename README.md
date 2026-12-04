@@ -38,6 +38,7 @@ Follow the [safe update workflow in AGENTS.md](AGENTS.md#safe-updates-to-the-dep
 ## Files for contributors
 
 - [AGENTS.md](AGENTS.md): shared rules for Codex, Claude, T3Code, DeepSeek, and Grok.
+- [docs/GAME_MASTER_OS.md](docs/GAME_MASTER_OS.md): Game Master OS, the offline desktop build (Electron, local folder storage, no sign-in).
 - [GITHUB_SETUP.md](GITHUB_SETUP.md): uploading the source and a reusable LLM prompt.
 - [TODO.md](TODO.md): completed port work, deployment checks, and future features.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): code layout, storage, and authentication.

@@ -4,14 +4,14 @@
  * back as the tool's raw input, which the browser turns into a survey chart (`readSystemDraft`) for the GM to preview.
  * Tokens count against the connection's monthly limit.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { addUsage, listConnections, overLimit, publicApi, targetFor, type KeyUse } from "../mcp/connections.ts";
 import { loadContext } from "../mcp/load.ts";
 import { runOnce, ProviderError } from "./chat.ts";
 import { DRAFT_SYSTEM, systemDraftPrompt, systemDraftTool, type SystemDraftRequest } from "../encyclopedia/system-draft.ts";
 
 /** Drafts a star system with a campaign's API-key connection. */
-export async function draftSystem(bucket: S3Bucket, owner: string, campaignId: string, use: KeyUse, r: SystemDraftRequest, fetchImpl: typeof fetch = fetch) {
+export async function draftSystem(bucket: AppBucket, owner: string, campaignId: string, use: KeyUse, r: SystemDraftRequest, fetchImpl: typeof fetch = fetch) {
   const c = (await listConnections(bucket, owner, campaignId)).find(x => x.id === use.connectionId);
   if (!c?.api) throw Error("That AI connection was removed.");
   if (overLimit(c.api)) throw Error(`${c.name} has used this month's ${c.api.limit!.toLocaleString("en-US")} tokens. Raise the limit under What it may do.`);

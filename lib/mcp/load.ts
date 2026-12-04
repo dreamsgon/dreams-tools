@@ -1,5 +1,5 @@
 /* Turns a key into the campaign it reaches. Used by the /api/mcp routes. */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { EncyclopediaStore, hashToken } from "../encyclopedia/store.ts";
 import { campaignExport } from "../encyclopedia/world-model.ts";
 import { loadWorkspace } from "../workspace-storage.ts";
@@ -20,7 +20,7 @@ import { MemberStore } from "../members-server.ts";
  * Accepts a new rpg_ key, and the older single-purpose keys so existing setups keep working:
  * an enc_ Encyclopedia key or an mt_ Maptable key gets Read access through this endpoint.
  */
-export async function resolveKey(bucket: S3Bucket, key: string): Promise<KeyGrant | null> {
+export async function resolveKey(bucket: AppBucket, key: string): Promise<KeyGrant | null> {
   if (key.startsWith("rpg_")) return grantFor(bucket, key);
   const enc = /^enc_([a-f0-9]{64})$/.exec(key)?.[1];
   if (enc) {
@@ -45,7 +45,7 @@ export async function resolveKey(bucket: S3Bucket, key: string): Promise<KeyGran
 
 export class GoneError extends Error {}
 
-export async function loadContext(bucket: S3Bucket, grant: KeyGrant): Promise<McpContext> {
+export async function loadContext(bucket: AppBucket, grant: KeyGrant): Promise<McpContext> {
   const { data } = await new EncyclopediaStore(bucket).read(grant.owner);
   const campaign = data.campaigns.find(c => c.id === grant.campaignId);
   if (!campaign) throw new GoneError("This campaign no longer exists.");

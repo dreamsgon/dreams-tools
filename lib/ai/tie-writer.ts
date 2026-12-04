@@ -5,7 +5,7 @@
  * the generator) and counts the tokens against the connection's monthly limit.
  */
 import { z } from "zod";
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { addUsage, listConnections, overLimit, permsOf, publicApi, targetFor, type KeyUse } from "../mcp/connections.ts";
 import { loadContext } from "../mcp/load.ts";
 import { runOnce, ProviderError, type OnceTool } from "./chat.ts";
@@ -89,7 +89,7 @@ export function readNotes(input: Record<string, unknown> | undefined, r: TieWrit
 }
 
 /** Writes the notes with a campaign's API-key connection. */
-export async function writeTieNotes(bucket: S3Bucket, owner: string, campaignId: string, use: KeyUse, r: TieWriteRequest, fetchImpl: typeof fetch = fetch) {
+export async function writeTieNotes(bucket: AppBucket, owner: string, campaignId: string, use: KeyUse, r: TieWriteRequest, fetchImpl: typeof fetch = fetch) {
   if (!r.ties.length && !r.people?.length) throw Error("There is nothing to write.");
   const c = (await listConnections(bucket, owner, campaignId)).find(x => x.id === use.connectionId);
   if (!c?.api) throw Error("That AI connection was removed.");

@@ -1,5 +1,5 @@
 /* Makes an AI change: reads the latest workspace, runs the change, checks it stayed in its campaign, saves, and logs it. */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { EncyclopediaStore } from "../encyclopedia/store.ts";
 import { campaignExport, type Entry, type Workspace } from "../encyclopedia/world-model.ts";
 import { logActivity, pageChanges, stable } from "./activity.ts";
@@ -31,7 +31,7 @@ export function checkScope(before: Workspace, after: Workspace, campaignId: stri
   }
 }
 
-export function makeCommit(bucket: S3Bucket, who: Who, base: Omit<McpContext, "book" | "campaign">, send?: (out: NonNullable<WriteOut["discord"]>) => Promise<void>) {
+export function makeCommit(bucket: AppBucket, who: Who, base: Omit<McpContext, "book" | "campaign">, send?: (out: NonNullable<WriteOut["discord"]>) => Promise<void>) {
   const store = new EncyclopediaStore(bucket);
   return async (tool: string, change: Change): Promise<WriteOut> => {
     for (let attempt = 0; attempt < 4; attempt++) {

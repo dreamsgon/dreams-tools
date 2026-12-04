@@ -1,12 +1,12 @@
 /* Reading a Maptable campaign's Discord settings and posting through them. Server only. */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { campaignSettingsKey } from "../campaign-settings.ts";
 import { channelsOf, editSettings, pickChannel, publicSettings, type DiscordEdit, type DiscordSettings, type MapRoute, type PostKind, type Channel } from "./settings.ts";
 import { checkWebhook, postName, sendToDiscord, type Post } from "./send.ts";
 import { parseWebhook } from "./webhook.ts";
 import { testPost } from "./cards.ts";
 
-type Bucket = Pick<S3Bucket, "get" | "put">;
+type Bucket = Pick<AppBucket, "get" | "put">;
 
 export async function readDiscord(bucket: Bucket, prefix: string, campaignId: string): Promise<DiscordSettings> {
   const stored = await bucket.get(campaignSettingsKey(prefix, campaignId));

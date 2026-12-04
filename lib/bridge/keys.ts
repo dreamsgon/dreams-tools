@@ -6,7 +6,7 @@
  * Only a hash of each key is stored. The key is shown once. Revoking takes effect at once, because every call
  * checks that the key is still listed with the same hash.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { encyclopediaPrefix, hashToken } from "../encyclopedia/store.ts";
 
 import { allows, bridgeClients, clientNames, cleanSync, defaultSync, directions, isClient, syncInfo, syncKinds, type BridgeClient, type Direction, type Sync, type SyncKind } from "./sync.ts";
@@ -28,15 +28,15 @@ export function cleanKeyName(v: unknown, client: BridgeClient) {
 }
 export const publicKey = (k: BridgeKey): PublicBridgeKey => ({ id: k.id, name: k.name, client: k.client, createdAt: k.createdAt, ...(k.lastUsedAt ? { lastUsedAt: k.lastUsedAt } : {}), sync: k.sync });
 
-export async function listBridgeKeys(bucket: S3Bucket, owner: string, campaignId: string): Promise<BridgeKey[]> {
+export async function listBridgeKeys(bucket: AppBucket, owner: string, campaignId: string): Promise<BridgeKey[]> {
   const object = await bucket.get(listPath(owner, campaignId));
   if (!object) return [];
   const saved = await object.json<{ keys?: BridgeKey[] }>();
   return Array.isArray(saved.keys) ? saved.keys.filter(k => k && typeof k.id === "string" && typeof k.hash === "string" && isClient(k.client)).map(k => ({ ...k, sync: cleanSync(k.sync) })) : [];
 }
-const writeKeys = (bucket: S3Bucket, owner: string, campaignId: string, keys: BridgeKey[]) => bucket.put(listPath(owner, campaignId), JSON.stringify({ keys }), json);
+const writeKeys = (bucket: AppBucket, owner: string, campaignId: string, keys: BridgeKey[]) => bucket.put(listPath(owner, campaignId), JSON.stringify({ keys }), json);
 
-export async function createBridgeKey(bucket: S3Bucket, owner: string, campaignId: string, input: { name?: unknown; client?: unknown; sync?: unknown }, now = new Date()) {
+export async function createBridgeKey(bucket: AppBucket, owner: string, campaignId: string, input: { name?: unknown; client?: unknown; sync?: unknown }, now = new Date()) {
   const client = isClient(input.client) ? input.client : "other", list = await listBridgeKeys(bucket, owner, campaignId);
   if (list.length >= MAX_BRIDGE_KEYS) throw Error(`A campaign can have ${MAX_BRIDGE_KEYS} bridge keys. Revoke one first.`);
   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
@@ -47,7 +47,7 @@ export async function createBridgeKey(bucket: S3Bucket, owner: string, campaignI
   return { key: `rpgb_${token}`, bridge: publicKey(key) };
 }
 
-export async function updateBridgeKey(bucket: S3Bucket, owner: string, campaignId: string, id: unknown, changes: { name?: unknown; sync?: unknown }) {
+export async function updateBridgeKey(bucket: AppBucket, owner: string, campaignId: string, id: unknown, changes: { name?: unknown; sync?: unknown }) {
   const list = await listBridgeKeys(bucket, owner, campaignId), k = list.find(x => x.id === id);
   if (!k) throw Error("That bridge key was already revoked.");
   const next = { ...k, ...(changes.name !== undefined ? { name: cleanKeyName(changes.name, k.client) } : {}), ...(changes.sync !== undefined ? { sync: cleanSync(changes.sync, k.sync) } : {}) };
@@ -55,7 +55,7 @@ export async function updateBridgeKey(bucket: S3Bucket, owner: string, campaignI
   return publicKey(next);
 }
 
-export async function revokeBridgeKey(bucket: S3Bucket, owner: string, campaignId: string, id: unknown) {
+export async function revokeBridgeKey(bucket: AppBucket, owner: string, campaignId: string, id: unknown) {
   const list = await listBridgeKeys(bucket, owner, campaignId), gone = list.find(k => k.id === id);
   if (!gone) return false;
   await writeKeys(bucket, owner, campaignId, list.filter(k => k !== gone));
@@ -64,7 +64,7 @@ export async function revokeBridgeKey(bucket: S3Bucket, owner: string, campaignI
 }
 
 /** What a key reaches, or null when it is wrong or revoked. "Last used" is written at most once a minute and never fails a call. */
-export async function bridgeGrant(bucket: S3Bucket, key: string, now = new Date()): Promise<BridgeGrant | null> {
+export async function bridgeGrant(bucket: AppBucket, key: string, now = new Date()): Promise<BridgeGrant | null> {
   const token = BRIDGE_KEY.exec(key)?.[1];
   if (!token) return null;
   const hash = await hashToken(token), object = await bucket.get(keyPath(hash));

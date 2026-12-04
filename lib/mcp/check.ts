@@ -3,14 +3,14 @@
  * connection, from the GM's side, without the key. It tells the GM whether RPG Tools is ready, and whether their AI app
  * has ever reached it, so a setup mistake in the app can be told apart from a problem here.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { grantOf, listConnections } from "./connections.ts";
 import { handleMcp, PROTOCOL_VERSIONS } from "./protocol.ts";
 import { GoneError, loadContext } from "./load.ts";
 
 export type ConnectionCheck = { ok: boolean; name: string; tools: number; campaign: string; reached: boolean; lastUsedAt?: string; problem?: string };
 
-export async function checkConnection(bucket: S3Bucket, owner: string, campaignId: string, id: unknown): Promise<ConnectionCheck> {
+export async function checkConnection(bucket: AppBucket, owner: string, campaignId: string, id: unknown): Promise<ConnectionCheck> {
   const c = (await listConnections(bucket, owner, campaignId)).find(x => x.id === id);
   if (!c) throw Error("That connection was already revoked.");
   const base = { name: c.name, reached: !!c.lastUsedAt, ...(c.lastUsedAt ? { lastUsedAt: c.lastUsedAt } : {}) };

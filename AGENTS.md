@@ -40,7 +40,7 @@ Do not commit `.env` files, credentials, account exports, campaign backups, `nod
 
 ## Invariants
 
-- Preserve Supabase-verified identity and per-user S3 storage boundaries. There is no mock/header-based sign-in. Never reintroduce one.
+- Preserve Supabase-verified identity and per-user S3 storage boundaries. There is no mock/header-based sign-in. Never reintroduce one. The only exception is Game Master OS local mode (`lib/local-mode.ts`, docs/GAME_MASTER_OS.md): the desktop shell starts the server on 127.0.0.1 with `GMOS_LOCAL_MODE=1` for one local owner and folder storage. It must stay impossible on a deployment (`localMode()` is false whenever `VERCEL` is set), must never be switched on by a request, cookie or header, and must not be widened into a sign-in bypass for the website.
 - Preserve S3 If-Match/If-None-Match revision protection and backups; never silently overwrite a newer workspace.
 - Preserve signed transfers for large payloads, account/purpose isolation, and the 3 MB inline threshold. Never forward cookies or campaign bearer tokens to S3.
 - Use MAPTABLE_AWS_* server settings; never put AWS secrets in NEXT_PUBLIC variables.

@@ -5,7 +5,7 @@
  * deleted. Each chat is its own file holding its latest turns; older turns move to numbered part files, so
  * nothing the GM said is ever dropped while each save stays small. Server only.
  */
-import type { S3Bucket } from "../storage.ts";
+import type { AppBucket } from "../storage-types.ts";
 import { encyclopediaPrefix } from "../encyclopedia/store.ts";
 import type { Step } from "./chat.ts";
 import type { AttachmentName } from "./attachments.ts";
@@ -33,7 +33,7 @@ export function cleanTitle(v: unknown) {
   return v.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
 }
 
-async function readList(bucket: S3Bucket, path: string) {
+async function readList(bucket: AppBucket, path: string) {
   const object = await bucket.get(path);
   if (!object) return { chats: [] as ChatMeta[], etag: null as string | null };
   const saved = await object.json<{ chats?: ChatMeta[] }>();
@@ -43,7 +43,7 @@ const ifSame = (etag: string | null) => ({ onlyIf: etag ? { etagMatches: etag } 
 const newest = (chats: ChatMeta[]) => chats.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
 /** Changes the older-chats list with a compare-and-swap. Chats still in the index are left out of it. */
-async function updateOlder(bucket: S3Bucket, owner: string, campaignId: string, edit: (chats: ChatMeta[]) => ChatMeta[]) {
+async function updateOlder(bucket: AppBucket, owner: string, campaignId: string, edit: (chats: ChatMeta[]) => ChatMeta[]) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const { chats, etag } = await readList(bucket, olderPath(owner, campaignId));
     const next = edit(chats);
@@ -56,7 +56,7 @@ async function updateOlder(bucket: S3Bucket, owner: string, campaignId: string, 
  * Changes the index with a compare-and-swap. Chats pushed past the limit move to the older-chats list first,
  * so a chat is never lost, even if the index save has to be retried.
  */
-async function updateIndex(bucket: S3Bucket, owner: string, campaignId: string, edit: (chats: ChatMeta[]) => ChatMeta[]) {
+async function updateIndex(bucket: AppBucket, owner: string, campaignId: string, edit: (chats: ChatMeta[]) => ChatMeta[]) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const { chats, etag } = await readList(bucket, indexPath(owner, campaignId));
     const next = newest(edit(chats));
@@ -71,7 +71,7 @@ async function updateIndex(bucket: S3Bucket, owner: string, campaignId: string, 
 }
 
 /** Every saved chat for the campaign, newest first: the index, then the older chats. */
-export async function listChats(bucket: S3Bucket, owner: string, campaignId: string) {
+export async function listChats(bucket: AppBucket, owner: string, campaignId: string) {
   const [index, older] = await Promise.all([readList(bucket, indexPath(owner, campaignId)), readList(bucket, olderPath(owner, campaignId))]);
   const ids = new Set(index.chats.map(c => c.id));
   return [...index.chats, ...newest(older.chats.filter(c => !ids.has(c.id)))];
@@ -81,7 +81,7 @@ export async function listChats(bucket: S3Bucket, owner: string, campaignId: str
  * A saved chat. By default only its latest turns (what the AI panel shows); `earlier` counts the turns kept in
  * its parts. `full` reads the parts too and returns every turn, oldest first, for exports.
  */
-export async function readChat(bucket: S3Bucket, owner: string, campaignId: string, id: unknown, opts: { full?: boolean } = {}): Promise<SavedChat> {
+export async function readChat(bucket: AppBucket, owner: string, campaignId: string, id: unknown, opts: { full?: boolean } = {}): Promise<SavedChat> {
   if (!isChatId(id)) throw Error("That chat is gone.");
   const object = await bucket.get(chatPath(owner, campaignId, id));
   if (!object) throw Error("That chat is gone.");
@@ -98,7 +98,7 @@ export async function readChat(bucket: S3Bucket, owner: string, campaignId: stri
  * Adds the GM's question and the AI's answer to a chat, starting a new chat when `id` is missing or gone.
  * Returns the chat's summary for the list.
  */
-export async function saveExchange(bucket: S3Bucket, owner: string, campaignId: string, input: {
+export async function saveExchange(bucket: AppBucket, owner: string, campaignId: string, input: {
   id?: unknown; connectionId: string; connectionName: string; model?: string; scene?: string;
   /** For a new chat: the folder it starts in, if that folder still exists. A saved chat keeps its own folder. */
   folder?: unknown;
@@ -131,7 +131,7 @@ export async function saveExchange(bucket: S3Bucket, owner: string, campaignId: 
   return meta;
 }
 
-export async function renameChat(bucket: S3Bucket, owner: string, campaignId: string, id: unknown, title: unknown) {
+export async function renameChat(bucket: AppBucket, owner: string, campaignId: string, id: unknown, title: unknown) {
   const name = cleanTitle(title), chat = await readChat(bucket, owner, campaignId, id);
   await bucket.put(chatPath(owner, campaignId, chat.id), JSON.stringify({ ...chat, title: name }), json);
   const named = (chats: ChatMeta[]) => chats.map(c => c.id === chat.id ? { ...c, title: name } : c);
@@ -139,7 +139,7 @@ export async function renameChat(bucket: S3Bucket, owner: string, campaignId: st
   await updateOlder(bucket, owner, campaignId, named);
 }
 
-export async function deleteChat(bucket: S3Bucket, owner: string, campaignId: string, id: unknown) {
+export async function deleteChat(bucket: AppBucket, owner: string, campaignId: string, id: unknown) {
   if (!isChatId(id)) throw Error("That chat is gone.");
   const object = await bucket.get(chatPath(owner, campaignId, id));
   const parts = object ? (await object.json<SavedChat>()).parts ?? 0 : 0;
@@ -149,7 +149,7 @@ export async function deleteChat(bucket: S3Bucket, owner: string, campaignId: st
 }
 
 /** Puts a chat in a folder, or takes it out of any folder (`folder` null). */
-export async function moveChat(bucket: S3Bucket, owner: string, campaignId: string, id: unknown, folder: unknown) {
+export async function moveChat(bucket: AppBucket, owner: string, campaignId: string, id: unknown, folder: unknown) {
   const chat = await readChat(bucket, owner, campaignId, id);
   let to: string | undefined;
   if (folder !== null && folder !== undefined && folder !== "") {
@@ -168,17 +168,17 @@ export function cleanFolderName(v: unknown) {
   if (typeof v !== "string" || !v.trim()) throw Error("Give the folder a name.");
   return v.replace(/\s+/g, " ").trim().slice(0, FOLDER_NAME_MAX);
 }
-async function readFolders(bucket: S3Bucket, owner: string, campaignId: string) {
+async function readFolders(bucket: AppBucket, owner: string, campaignId: string) {
   const object = await bucket.get(foldersPath(owner, campaignId));
   if (!object) return { folders: [] as ChatFolder[], etag: null as string | null };
   const saved = await object.json<{ folders?: ChatFolder[] }>();
   return { folders: Array.isArray(saved.folders) ? saved.folders.filter(f => isFolderId(f?.id) && typeof f.name === "string") : [], etag: object.etag };
 }
 const byName = (folders: ChatFolder[]) => folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
-export async function listFolders(bucket: S3Bucket, owner: string, campaignId: string) {
+export async function listFolders(bucket: AppBucket, owner: string, campaignId: string) {
   return byName((await readFolders(bucket, owner, campaignId)).folders);
 }
-async function updateFolders(bucket: S3Bucket, owner: string, campaignId: string, edit: (folders: ChatFolder[]) => ChatFolder[]) {
+async function updateFolders(bucket: AppBucket, owner: string, campaignId: string, edit: (folders: ChatFolder[]) => ChatFolder[]) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const { folders, etag } = await readFolders(bucket, owner, campaignId);
     const next = byName(edit(folders));
@@ -186,7 +186,7 @@ async function updateFolders(bucket: S3Bucket, owner: string, campaignId: string
   }
   throw Error("Your chat folders are busy. Try again.");
 }
-export async function addFolder(bucket: S3Bucket, owner: string, campaignId: string, name: unknown, opts: { now?: Date; newId?: () => string } = {}) {
+export async function addFolder(bucket: AppBucket, owner: string, campaignId: string, name: unknown, opts: { now?: Date; newId?: () => string } = {}) {
   const label = cleanFolderName(name), folder: ChatFolder = { id: (opts.newId ?? (() => crypto.randomUUID()))(), name: label, createdAt: (opts.now ?? new Date()).toISOString() };
   await updateFolders(bucket, owner, campaignId, folders => {
     if (folders.length >= FOLDER_LIMIT) throw Error(`A campaign can have ${FOLDER_LIMIT} chat folders.`);
@@ -195,7 +195,7 @@ export async function addFolder(bucket: S3Bucket, owner: string, campaignId: str
   });
   return folder;
 }
-export async function renameFolder(bucket: S3Bucket, owner: string, campaignId: string, id: unknown, name: unknown) {
+export async function renameFolder(bucket: AppBucket, owner: string, campaignId: string, id: unknown, name: unknown) {
   const label = cleanFolderName(name);
   await updateFolders(bucket, owner, campaignId, folders => {
     if (!folders.some(f => f.id === id)) throw Error("That folder is gone.");
@@ -204,7 +204,7 @@ export async function renameFolder(bucket: S3Bucket, owner: string, campaignId: 
   });
 }
 /** Deletes a folder. Its chats are kept and move out to the main list. */
-export async function deleteFolder(bucket: S3Bucket, owner: string, campaignId: string, id: unknown) {
+export async function deleteFolder(bucket: AppBucket, owner: string, campaignId: string, id: unknown) {
   if (!isFolderId(id)) throw Error("That folder is gone.");
   await updateFolders(bucket, owner, campaignId, folders => folders.filter(f => f.id !== id));
   const inside = (await listChats(bucket, owner, campaignId)).filter(c => c.folder === id);
