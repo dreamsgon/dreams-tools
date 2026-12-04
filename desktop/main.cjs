@@ -145,11 +145,18 @@ app.on("second-instance", () => {
 app.on("before-quit", () => { quitting = true; server?.kill(); });
 app.on("window-all-closed", () => app.quit());
 
+// Shown at once while the server starts, so a double-click always shows something.
+const SPLASH = "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><title>Game Master OS</title>
+<body style="margin:0;height:100vh;display:grid;place-items:center;background:#181c1b;color:#ecf0ee;font:16px system-ui,sans-serif">
+<div style="text-align:center"><div style="font:700 40px Georgia,serif">Game Master OS</div><p style="color:#a0afaa">Starting…</p></div></body>`);
+
 app.whenReady().then(async () => {
   buildMenu();
+  const first = createWindow(SPLASH);
   try {
     await startServer();
-    createWindow();
+    if (!first.isDestroyed()) first.loadURL(origin + "/");
+    else createWindow();
   } catch (error) {
     dialog.showErrorBox("Game Master OS could not start", error instanceof Error ? error.message : String(error));
     quitting = true;
