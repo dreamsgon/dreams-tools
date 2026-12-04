@@ -75,3 +75,14 @@ button.initiative-order-button:hover{background:var(--accent-soft,var(--green-so
 .initiative-remove-group{justify-self:start;min-height:28px;padding:3px 8px}
 .token-panel-heading-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.token-panel-heading-row .switch{margin-left:auto}
 @media (pointer:coarse){.initiative-arrows button,.initiative-leave{min-height:36px;min-width:36px}.initiative-arrange .initiative-drag-handle{min-height:40px}}
+.initiative-order-row.is-group{border:1px solid var(--line);border-radius:var(--radius);background:color-mix(in srgb,var(--panel) 94%,var(--accent));padding-bottom:4px}
+.initiative-order-row.is-group.is-current{border-color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+.initiative-order-row.is-group.is-current .initiative-order-group-head{border-color:transparent;box-shadow:none;background:none}
+.initiative-order-row.is-group+.initiative-order-row,.initiative-order-row+.initiative-order-row.is-group{margin-top:4px}
+.initiative-order-members{list-style:none;margin:0 0 0 20px;padding:0 0 0 12px;border-left:2px solid var(--line);display:grid;gap:1px}
+.initiative-order-row.is-current .initiative-order-members{border-left-color:var(--accent)}
+.initiative-order-member{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:3px 8px 3px 4px;border:1px solid transparent;border-radius:var(--radius);background:none;color:inherit;font:inherit;text-align:left;justify-content:flex-start;white-space:normal}
+button.initiative-order-member:hover{background:var(--accent-soft,var(--green-soft));border-color:transparent}
+.initiative-order-member .initiative-order-name strong{font-weight:500}
+.initiative-order-member-roll{flex:none;min-width:2ch;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.initiative-order-members .is-skipped .initiative-order-name{opacity:.55;text-decoration:line-through}
