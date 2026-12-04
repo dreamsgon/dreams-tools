@@ -1,0 +1,36 @@
+# Builds the Game Master OS portable .exe (docs/GAME_MASTER_OS.md) and attaches it to the run as an artifact.
+# Runs on pushes to the desktop branch and by hand (Actions > Game Master OS > Run workflow). It never deploys.
+name: Game Master OS
+on:
+  push:
+    branches: ["claude/game-master-os"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the self-contained server
+        run: npm run build
+        env:
+          GMOS_STANDALONE: "1"
+      - run: node desktop/scripts/prepare-server.mjs
+      - name: Package the portable .exe
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win portable --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameMasterOS-exe
+          path: desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30

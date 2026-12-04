@@ -5,11 +5,33 @@ needed. It is built from this same repository, so every RPG Tools feature reache
 builds and setups before anything changes on the website: work for it lives on `claude/game-master-os` (and other
 `claude/` branches), which Vercel never deploys, and only a reviewed merge to `main` changes the live app.
 
-Plan: the core (this step) runs Maptable, the Wiki and the Forum offline. Next come an installer, an add-on system
+Plan: the core (this step) runs Maptable, the Wiki and the Forum offline, as a portable .exe with no installer. Next come an add-on system
 (a manifest plus a documented add-on API, so add-ons can be written by an AI from a guide and a template), bridge
 endpoints for scenes and tokens, and the Unreal Engine 3D map viewer as the first add-on.
 
-## Run it (Windows, macOS or Linux)
+## Get the .exe (Windows)
+
+Every push to `claude/game-master-os` builds a portable `GameMasterOS-<version>.exe` on GitHub
+(`.github/workflows/desktop.yml`; or run it by hand from Actions › Game Master OS › Run workflow). Open the run under
+**Actions › Game Master OS**, download **GameMasterOS-exe** at the bottom, unzip it and run the .exe. There is no
+installer and nothing to install first: the app server and Node.js are inside the .exe. Windows SmartScreen may warn
+that the app is unrecognised because it isn't code-signed; choose **More info › Run anyway**. Your data is kept in
+`%APPDATA%\Game Master OS\data`, not beside the .exe, so a newer .exe opens the same campaigns.
+
+To build it yourself on Windows (PowerShell):
+
+```powershell
+npm ci
+$env:GMOS_STANDALONE = "1"; npm run build; Remove-Item Env:GMOS_STANDALONE
+node desktop/scripts/prepare-server.mjs
+cd desktop
+npm install
+npm run exe
+```
+
+The .exe is written to `desktop/dist/`.
+
+## Run it from a checkout (Windows, macOS or Linux)
 
 You need Node.js 22 and this repository checked out.
 
@@ -37,7 +59,7 @@ other way round).
 
 ## How it works
 
-- `desktop/main.cjs` (Electron) picks a free port, starts `next start` on `127.0.0.1` with `GMOS_LOCAL_MODE=1`,
+- `desktop/main.cjs` (Electron) picks a free port, starts the server on `127.0.0.1` (in the .exe, the bundled Next.js standalone server in `resources/app-server`, run by Electron's own Node.js; from a checkout, `next start`) with `GMOS_LOCAL_MODE=1`,
   `GMOS_DATA_DIR` and `GMOS_ORIGIN=http://localhost:<port>`, waits for it, and opens the window. Pages from the app
   stay in the app; other links open in your browser. Electron is a dependency of `desktop/` only, so the website's
   install and build don't include it.
@@ -58,4 +80,4 @@ other way round).
 Discord, AI chat with API keys, Google Sheets links, GitHub sync, S3 extra pictures and anything that needs another
 person (player links, co-GMs, forum members, invites) need the internet or an account on the website. They are still
 in the app; most will fail with an error when used offline. Account settings (email, password, profile picture) are for
-website accounts and don't apply to the local owner. Step 2 labels these and adds a Windows installer.
+website accounts and don't apply to the local owner. A later step labels these.

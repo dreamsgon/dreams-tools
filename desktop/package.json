@@ -4,11 +4,24 @@
   "version": "0.1.0",
   "private": true,
   "description": "Offline desktop build of RPG Tools. See docs/GAME_MASTER_OS.md.",
+  "author": "dreamsgon",
   "main": "main.cjs",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "exe": "electron-builder --win portable --publish never"
   },
   "devDependencies": {
-    "electron": "^45.6.1"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.dreamsgon.gamemasteros",
+    "productName": "Game Master OS",
+    "directories": { "output": "dist" },
+    "files": ["main.cjs", "package.json"],
+    "afterPack": "scripts/after-pack.cjs",
+    "win": { "target": ["portable"] },
+    "portable": { "artifactName": "GameMasterOS-${version}.exe" },
+    "linux": { "target": ["dir"] }
   }
 }

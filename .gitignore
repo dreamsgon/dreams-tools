@@ -1,6 +1,9 @@
 # Dependencies
 /node_modules/
 /desktop/node_modules/
+/desktop/app-server/
+/desktop/dist/
+/desktop/package-lock.json
 /.pnp
 .pnp.*
 # Keep authored Yarn tooling if the project adopts Yarn.

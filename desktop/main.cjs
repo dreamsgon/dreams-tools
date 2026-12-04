@@ -4,8 +4,8 @@
  * Starts this repository's built RPG Tools server on 127.0.0.1 (shown at http://localhost:<port>) in local mode (lib/local-mode.ts: one owner, no
  * sign-in, data in a folder) and shows it in its own window. Nothing here talks to Vercel, Supabase or S3.
  *
- *   npm run build            (in the repository folder, once after each update)
- *   cd desktop && npm install && npm start
+ *   From a checkout:  npm run build (repository folder), then  cd desktop && npm install && npm start
+ *   As a .exe:        built by .github/workflows/desktop.yml (electron-builder), with the server bundled inside
  *
  * Environment overrides: GMOS_DATA_DIR (data folder), GMOS_OWNER_NAME (your name in the app), GMOS_NODE (which
  * node to run the server with; default "node" on PATH, Node 22).
@@ -54,25 +54,34 @@ async function waitForServer(url, child, ms = 90_000) {
   throw Error(`The app server did not start within ${ms / 1000} seconds. See ${logFile()}.`);
 }
 
-async function startServer() {
+/** How to run the server: the copy bundled in the .exe, or (from a checkout) this repository's own build. */
+function serverCommand(port) {
+  const bundled = app.isPackaged ? path.join(process.resourcesPath, "app-server") : path.join(__dirname, "app-server");
+  if (app.isPackaged || process.env.GMOS_USE_BUNDLED === "1") {
+    if (!fs.existsSync(path.join(bundled, "server.js"))) throw Error(`The bundled server is missing from ${bundled}.`);
+    // Electron's own Node.js runs the server, so no separate Node.js install is needed.
+    return { command: process.execPath, args: [path.join(bundled, "server.js")], cwd: bundled, env: { ELECTRON_RUN_AS_NODE: "1", PORT: String(port), HOSTNAME: "127.0.0.1" } };
+  }
   const nextBin = path.join(repo, "node_modules", "next", "dist", "bin", "next");
   if (!fs.existsSync(nextBin)) throw Error(`Run "npm ci" in ${repo} first.`);
   if (!fs.existsSync(path.join(repo, ".next", "BUILD_ID"))) throw Error(`Run "npm run build" in ${repo} first.`);
+  return { command: process.env.GMOS_NODE || "node", args: [nextBin, "start", "--port", String(port), "--hostname", "127.0.0.1"], cwd: repo, env: {} };
+}
 
+async function startServer() {
   const port = await freePort();
   // The server listens on 127.0.0.1 only. Pages use http://localhost:<port>, the origin Next.js gives requests, so
   // the app's same-origin checks match (the browser reaches 127.0.0.1 for "localhost").
   origin = `http://localhost:${port}`;
   const probe = `http://127.0.0.1:${port}/`;
+  const run = serverCommand(port);
   fs.mkdirSync(dataDir(), { recursive: true });
   fs.mkdirSync(path.dirname(logFile()), { recursive: true });
   const log = fs.createWriteStream(logFile(), { flags: "a" });
   log.write(`\n--- ${new Date().toISOString()} starting on ${origin} (127.0.0.1), data in ${dataDir()}\n`);
 
-  const env = { ...process.env, NODE_ENV: "production", GMOS_LOCAL_MODE: "1", GMOS_DATA_DIR: dataDir(), GMOS_ORIGIN: origin };
-  server = spawn(process.env.GMOS_NODE || "node", [nextBin, "start", "--port", String(port), "--hostname", "127.0.0.1"], {
-    cwd: repo, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
-  });
+  const env = { ...process.env, ...run.env, NODE_ENV: "production", GMOS_LOCAL_MODE: "1", GMOS_DATA_DIR: dataDir(), GMOS_ORIGIN: origin };
+  server = spawn(run.command, run.args, { cwd: run.cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   server.stdout.pipe(log);
   server.stderr.pipe(log);
   server.on("error", error => { spawnError = error; log.write(`Could not start node: ${error.message}\n`); });
