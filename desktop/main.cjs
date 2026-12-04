@@ -10,7 +10,7 @@
  * Environment overrides: GMOS_DATA_DIR (data folder), GMOS_OWNER_NAME (your name in the app), GMOS_NODE (which
  * node to run the server with; default "node" on PATH, Node 22).
  */
-const { app, BrowserWindow, Menu, dialog, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, screen, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -98,11 +98,45 @@ function openOutside(url) {
   try { if (["https:", "http:", "mailto:"].includes(new URL(url).protocol)) shell.openExternal(url); } catch { /* ignore */ }
 }
 
+// Window size and place: remembered between runs (userData/window-state.json); the first run fills the screen.
+const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
+function savedState() {
+  try {
+    const state = JSON.parse(fs.readFileSync(stateFile(), "utf8"));
+    const { x, y, width, height } = state.bounds ?? {};
+    if (![x, y, width, height].every(Number.isFinite)) return null;
+    // Only reuse a place that is still mostly on a connected screen (monitors and scaling can change between runs).
+    const area = screen.getDisplayMatching({ x, y, width, height }).workArea;
+    const overlapW = Math.min(x + width, area.x + area.width) - Math.max(x, area.x);
+    const overlapH = Math.min(y + height, area.y + area.height) - Math.max(y, area.y);
+    if (overlapW < Math.min(width, area.width) * 0.5 || overlapH < Math.min(height, area.height) * 0.5) return null;
+    return { bounds: { x, y, width: Math.min(width, area.width), height: Math.min(height, area.height) }, maximized: !!state.maximized };
+  } catch { return null; }
+}
+function rememberState(win) {
+  try {
+    const state = { bounds: win.isMaximized() || win.isFullScreen() ? win.getNormalBounds() : win.getBounds(), maximized: win.isMaximized() };
+    fs.writeFileSync(stateFile(), JSON.stringify(state));
+  } catch { /* not important */ }
+}
+
 function createWindow(url = origin + "/") {
+  const area = screen.getPrimaryDisplay().workArea;
+  const saved = BrowserWindow.getAllWindows().length === 0 ? savedState() : null;
+  // Never larger than the screen's usable area (a fixed 1440x900 window ran off the side on scaled laptop screens).
+  const bounds = saved?.bounds ?? {
+    width: Math.min(1440, area.width), height: Math.min(900, area.height),
+    x: area.x + Math.max(0, Math.round((area.width - Math.min(1440, area.width)) / 2)),
+    y: area.y + Math.max(0, Math.round((area.height - Math.min(900, area.height)) / 2)),
+  };
   const win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 900, minHeight: 600, title: "Game Master OS", backgroundColor: "#111111",
+    ...bounds, minWidth: Math.min(900, area.width), minHeight: Math.min(600, area.height),
+    title: "Game Master OS", backgroundColor: "#111111", show: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  if (saved ? saved.maximized : true) win.maximize();
+  win.show();
+  win.on("close", () => rememberState(win));
   // Pages from the app stay in the app (new tabs become new windows); every other link opens in your browser.
   win.webContents.setWindowOpenHandler(({ url: next }) => {
     if (isOurs(next)) { createWindow(next); return { action: "deny" }; }
