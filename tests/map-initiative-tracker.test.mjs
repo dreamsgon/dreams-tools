@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newScene,newToken,sceneSchema,initialWorkspace} from '../lib/model.ts';
 import {advanceInitiative,getCurrentInitiativeEntry,getInitiativeEntries,reorderInitiative,setTokenInitiativeGroup,renameInitiativeGroup,syncConditionRounds,conditionAge} from '../lib/initiative-tracker.ts';
-import {initiativeSummary} from '../lib/initiative-summary.ts';
+import {initiativeSummary,initiativeView} from '../lib/initiative-summary.ts';
+import {initiativePost} from '../lib/discord/cards.ts';
 import {editWorkspace} from '../lib/maptable-commit.ts';
 import {syncInitiativeOrder} from '../lib/initiative-tracker.ts';
 const fixture=()=>{const s=newScene();s.tokens=[{...newToken('Ada'),id:'a',initiative:20},{...newToken('Bat'),id:'b',initiative:10},{...newToken('Cat'),id:'c',initiative:5}];return s;};
@@ -78,4 +79,20 @@ test('every Maptable edit re-places a re-rolled turn and keeps a dragged one',()
  assert.deepEqual(getInitiativeEntries(rerolled.scenes[0]).map(e=>e.id),['a','c','b']);
  const grouped=editWorkspace(dragged,x=>setTokenInitiativeGroup(x.scenes[0],'b','Pack'),s.id);
  assert.deepEqual(getInitiativeEntries(grouped.scenes[0]).map(e=>e.id),['c','a','group:Pack'],'joining a group is not a re-roll');
+});
+
+test('a shared turn is listed as a group with its members under it, like Avrae',()=>{
+ const s=fixture();s.tokens[1].initiativeGroup='Bandits';s.tokens[2].initiativeGroup='Bandits';s.tokens[2].initiative=4;
+ for(const t of s.tokens){t.showName=true;t.nameVisibility='show';}
+ s.tokens.push({...newToken('Lurker'),id:'h',initiative:9,initiativeGroup:'Bandits',hidden:true});
+ advanceInitiative(s,1);advanceInitiative(s,1);
+ const view=initiativeView(s.tokens,[],s);
+ assert.deepEqual(view.rows.map(r=>[r.kind??'token',r.name,r.initiative]),[['token','Ada','20'],['group','Bandits','10'],['member','Bat','10'],['member','Cat','4']],'hidden members stay out');
+ assert.equal(view.current,'Bandits');assert.equal(view.next,'Ada');assert.ok(view.rows[1].active);
+ const text=initiativeSummary(s.name,s.tokens,[],s);
+ assert.match(text,/10: ▶ Bandits\n +- Bat <[^>]*>\n +- Cat/);assert.doesNotMatch(text,/Lurker/);
+ const card=initiativePost(s.name,view).embeds[0].description;
+ assert.match(card,/▶ \*\*Bandits\*\*\n\u2003\u2003– Bat/);
+ s.tokens[1].hidden=true;s.tokens[2].hidden=true;
+ assert.doesNotMatch(initiativeSummary(s.name,s.tokens,[],s),/Bandits/,'an all-hidden group is left out, name and all');
 });

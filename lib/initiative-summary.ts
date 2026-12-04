@@ -19,14 +19,18 @@ export function discordHpDisplay(token:Token):'exact'|'health'|'hidden' {
 }
 // A user-entered name cannot close the code fence or inject additional summary rows.
 export const plain=(value:string)=>value.replace(/[`\r\n\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
-/** The rows of an initiative post: what players may see, in turn order. */
+export type InitiativeRow={initiative:string;name:string;skipped:boolean;active:boolean;stats:string[];detail:string;kind?:'group'|'member'};
+/**
+ * The rows of an initiative post: what players may see, in turn order. A shared turn (initiative group) is listed the
+ * way Avrae lists one: a `group` row with the group's name and initiative, then its visible tokens as `member` rows.
+ * A group whose tokens are all hidden is left out, name and all.
+ */
 export function initiativeView(tokens:Token[],conditions:Condition[],scene?:Scene){
+ const visibleToken=(t:Token)=>!t.hidden&&typeof t.initiative==='number'&&Number.isFinite(t.initiative);
  const entries=scene?getInitiativeEntries({...scene,tokens}):null;
- const visible=(entries?entries.flatMap(e=>e.tokens):[...tokens].sort((a,b)=>(b.initiative??-Infinity)-(a.initiative??-Infinity)||a.name.localeCompare(b.name))).filter(t=>!t.hidden&&typeof t.initiative==='number'&&Number.isFinite(t.initiative));
- if(!visible.length)throw Error('No visible tokens have initiative.');
  const current=scene?getCurrentInitiativeEntry(scene):null;
  const shown=(t:Token)=>t.showName&&t.nameVisibility!=='hide'?plain(t.name):'Unknown';
- const rows=visible.map(t=>{
+ const tokenRow=(t:Token,kind?:'member'):InitiativeRow=>{
   const hp=discordHpDisplay(t),stats:string[]=[];
   if(hp==='exact')stats.push(`${t.hp}/${t.maxHp} HP`);
   if(hp==='health')stats.push(tokenHealth(t));
@@ -35,17 +39,41 @@ export function initiativeView(tokens:Token[],conditions:Condition[],scene?:Scen
   }
   const detail=t.showDiscordConditions?t.conditions.flatMap(id=>{const name=conditions.find(c=>c.id===id)?.name;if(!name)return [];const age=scene?conditionAge(t,id,getInitiativeRound(scene)):null;return [plain(name)+(age!==null?` (${age} rounds)`:'')];}).join(', '):'';
   const active=!!current?.tokens.some(token=>token.id===t.id)&&!t.skipInitiative;
-  return {initiative:String(t.initiative),name:shown(t),skipped:!!t.skipInitiative,active,stats,detail};
- });
- const visibleCurrent=current?.tokens.filter(t=>!t.hidden&&!t.skipInitiative)??[];
- const currentLabel=current?(visibleCurrent.length?visibleCurrent.map(shown).join(', '):'Hidden turn'):'Not started';
- const at=rows.findIndex(r=>r.active),next=at>=0?rows.slice(at+1).concat(rows.slice(0,at)).find(r=>!r.active&&!r.skipped)?.name??null:null;
+  return {initiative:String(t.initiative),name:shown(t),skipped:!!t.skipInitiative,active,stats,detail,...(kind?{kind}:{})};
+ };
+ const rows:InitiativeRow[]=[];
+ let currentLabel=current?'Hidden turn':'Not started';
+ if(entries){
+  for(const entry of entries){
+   const members=entry.tokens.filter(visibleToken);
+   if(!members.length)continue;
+   const isCurrent=current?.id===entry.id,visibleCurrent=members.filter(t=>!t.skipInitiative);
+   if(entry.id.startsWith('group:')){
+    const active=isCurrent&&visibleCurrent.length>0;
+    rows.push({initiative:String(entry.initiative),name:plain(entry.label),skipped:members.every(t=>t.skipInitiative),active,stats:[],detail:'',kind:'group'});
+    for(const t of members)rows.push({...tokenRow(t,'member'),active:false});
+    if(active)currentLabel=plain(entry.label);
+   }else{
+    rows.push(tokenRow(members[0]));
+    if(isCurrent&&visibleCurrent.length)currentLabel=shown(members[0]);
+   }
+  }
+ }else rows.push(...[...tokens].sort((a,b)=>(b.initiative??-Infinity)-(a.initiative??-Infinity)||a.name.localeCompare(b.name)).filter(visibleToken).map(t=>tokenRow(t)));
+ if(!rows.length)throw Error('No visible tokens have initiative.');
+ // Next is the next turn, so a group's members don't count on their own.
+ const turns=rows.filter(r=>r.kind!=='member'),at=turns.findIndex(r=>r.active);
+ const next=at>=0?turns.slice(at+1).concat(turns.slice(0,at)).find(r=>!r.active&&!r.skipped)?.name??null:null;
  return {round:scene?getInitiativeRound(scene):null,current:currentLabel,next,rows};
 }
 export function initiativeSummary(sceneName:string,tokens:Token[],conditions:Condition[],scene?:Scene):string {
  const view=initiativeView(tokens,conditions,scene);
- const rows=view.rows.map(r=>({initiative:r.initiative,name:(r.active?'▶ ':'')+r.name+(r.skipped?' (skipped)':''),stats:r.stats,detail:r.detail}));
- const width=Math.max(...rows.map(r=>r.initiative.length));
+ const width=Math.max(...view.rows.filter(r=>r.kind!=='member').map(r=>r.initiative.length));
+ const info=(r:InitiativeRow)=>`${r.stats.length?' <'+r.stats.join(' | ')+'>':''}${r.detail?' ['+r.detail+']':''}`;
+ const lines=view.rows.map(r=>{
+  const name=r.name+(r.skipped?' (skipped)':'')+info(r);
+  if(r.kind==='member')return `${' '.repeat(width+2)}- ${name}`;
+  return `${r.initiative.padStart(width)}: ${r.active?'▶ ':''}${name}`;
+ });
  const tracking=scene?`Round ${view.round} | Current: ${view.current}\n`:'';
- return '```text\n'+plain(sceneName)+' — Initiative\n'+tracking+rows.map(r=>`${r.initiative.padStart(width)}: ${r.name}${r.stats.length?' <'+r.stats.join(' | ')+'>':''}${r.detail?' ['+r.detail+']':''}`).join('\n')+'\n```';
+ return '```text\n'+plain(sceneName)+' — Initiative\n'+tracking+lines.join('\n')+'\n```';
 }
