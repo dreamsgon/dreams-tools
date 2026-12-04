@@ -2,7 +2,7 @@
 
 Everything you can type on a Wiki page. Page text is Markdown with some wiki extras: links between pages, pages shown inside other pages, info boxes, read-aloud boxes, columns, styled words, HTML and text only the GM sees.
 
-You don't need to remember any of it. In **Write** mode the **Insert** menu puts any block below at the cursor, the **Style** menu styles the words or lines you selected, and the preview beside the text shows the page as readers will see it.
+You don't need to remember any of it. In **Write** mode the **Insert** menu puts any block below at the cursor, the **Style** menu styles the words or lines you selected, and **Preview** (or Ctrl+Shift+P) swaps the text for the page as readers will see it, then **Back to writing** returns you to where you were typing.
 
 ## Words
 
