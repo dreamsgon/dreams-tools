@@ -3,6 +3,7 @@
  * What connected AI apps changed in this campaign: a chip in the top bar ("AI connected · Claude") and
  * a side panel listing each change with Undo, plus "Pause the AI". Shown once a campaign has a connection.
  */
+import { startPolling } from "@/lib/poll-pace";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
@@ -140,8 +141,9 @@ export function AiActivity({ campaignId, maptableCampaignId, combat, scene, onCh
   useEffect(() => {
     newest.current = null;
     const first = setTimeout(load, 0);
-    const tick = setInterval(() => { if (!document.hidden) void load(); }, open ? 4000 : 10000);
-    return () => { clearTimeout(first); clearInterval(tick); };
+    // Often while the panel is open, rarely while it is closed or nobody is using the page, never while the tab is hidden (lib/poll-pace.ts).
+    const stop = startPolling(() => void load(), open ? { activeMs: 5000, idleMs: 20_000 } : { activeMs: 20_000, idleMs: 60_000 });
+    return () => { clearTimeout(first); stop(); };
   }, [load, open]);
 
   async function act(action: "undo" | "pause" | "resume" | "approve" | "skip" | "approveAll", id?: string, args?: Record<string, unknown>) {

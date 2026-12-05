@@ -1,4 +1,5 @@
 "use client";
+import { startPolling } from "@/lib/poll-pace";
 import { campaignHref } from "@/lib/campaign-slug";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -481,8 +482,8 @@ function AiWidget({ campaignId, maptableCampaignId, bare, rows }: { campaignId?:
     };
     read();
     // Chats asked from here, and what the AI did, show up without a reload.
-    const tick = setInterval(() => { if (!document.hidden) read(); }, 20_000);
-    return () => { live = false; clearInterval(tick); };
+    const stop = startPolling(read, { activeMs: 20_000, idleMs: 60_000 });
+    return () => { live = false; stop(); };
   }, [campaignId, maptableCampaignId, bare]);
   const connect = campaignId ? `/encyclopedia?campaign=${encodeURIComponent(campaignId)}&ai=connect` : null;
   if (bare) return <p className="hub-muted">Chat with your AI, your saved chats, and a log of what it did. The same chat as the AI button on every page.</p>;
