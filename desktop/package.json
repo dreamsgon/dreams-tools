@@ -21,7 +21,7 @@
     "files": ["main.cjs", "package.json"],
     "afterPack": "scripts/after-pack.cjs",
     "win": { "target": ["portable"] },
-    "portable": { "artifactName": "GameMasterOS-${version}.exe" },
+    "portable": { "artifactName": "GameMasterOS-${version}.exe", "splashImage": "build/splash.bmp" },
     "linux": { "target": ["dir"] }
   }
 }

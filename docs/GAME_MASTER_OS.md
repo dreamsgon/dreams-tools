@@ -13,8 +13,14 @@ endpoints for scenes and tokens, and the Unreal Engine 3D map viewer as the firs
 
 Every push to `claude/game-master-os` builds a portable `GameMasterOS-<version>.exe` on GitHub
 (`.github/workflows/desktop.yml`; or run it by hand from Actions › Game Master OS › Run workflow). Open the run under
-**Actions › Game Master OS**, download **GameMasterOS-exe** at the bottom, unzip it and run the .exe. There is no
-installer and nothing to install first: the app server and Node.js are inside the .exe. Windows SmartScreen may warn
+**Actions › Game Master OS** and download, at the bottom, either:
+
+- **GameMasterOS-folder** (recommended): unzip it once anywhere and run `Game Master OS.exe` inside. It opens in a few
+  seconds.
+- **GameMasterOS-exe**: a single `GameMasterOS-<version>.exe`. It unpacks itself (about 350 MB) into a temporary folder
+  every time it starts, so it shows a splash and takes a while to open.
+
+There is no installer and nothing to install first: the app server and Node.js are inside. Windows SmartScreen may warn
 that the app is unrecognised because it isn't code-signed; choose **More info › Run anyway**. Your data is kept in
 `%APPDATA%\Game Master OS\data`, not beside the .exe, so a newer .exe opens the same campaigns.
 

@@ -14,6 +14,7 @@ import {frontPageSchema,resolveFrontPage} from './front-page.ts';
 import {aiWritingSchema} from './ai-styles.ts';
 import {dashboardSchema} from './dashboard.ts';
 import {sidebarSchema,remapSidebarPages} from './sidebar.ts';
+import {wikiHomeSchema,remapWikiHome} from './wiki-home.ts';
 import {questSchema,playerQuest,newQuest,questCategoriesSchema,questCategories} from './quests.ts';
 import {codexSchema,codexCategory,inboxNoteSchema,playerCodex} from './codex.ts';
 import {lookSchema,playerLook} from './look.ts';
@@ -128,6 +129,8 @@ export const pageTemplateSchema = z.object({
 export type PageTemplate=z.infer<typeof pageTemplateSchema>;
 export type TemplateField=z.infer<typeof templateFieldSchema>;
 export const worldSchema = z.object({ id, name, description: z.string().max(1000), archived: z.boolean(), isTemplate:z.boolean().optional(),
+  // Optional (added later): the world's Wiki main page (with no campaign open): the page holding its article, and what else it shows (wiki-home.ts).
+  wikiHome:wikiHomeSchema.optional(),
   // Optional (added later): how text is set on every page of this world's Wiki, unless a page or branch says otherwise (page-text.ts).
   text:textSettingsSchema.optional(),
   // Optional (added later): page templates for this world.
@@ -167,6 +170,8 @@ export const campaignSchema = z.object({ id, worldId: id, name, description: z.s
   items:itemSettingsSchema.optional(),
   // Optional (added later): the GM's Encyclopedia sidebar for this campaign: menu order, quick links and their own categories (sidebar.ts).
   sidebar:sidebarSchema.optional(),
+  // Optional (added later): the Wiki main page: the page holding its article, and what else it shows (wiki-home.ts).
+  wikiHome:wikiHomeSchema.optional(),
   // Optional (added later): other worlds whose shared lore this campaign's Wiki also shows, live (see campaignLoreWorldIds). Nothing is copied.
   linkedWorldIds:z.array(id).max(12).optional(),
   // Optional (added later): the campaign's pages are archived: kept in their own file in storage, not in the Wiki, until brought back (store.ts archiveCampaign).
@@ -407,8 +412,8 @@ export function importCopy(current: Workspace, input: unknown): Workspace {
     const ref = (value: string) => ids.get(value)!;
     const links=(body:string)=>body.replace(/\[\[([^\]|]+)(\|[^\]]+)?\]\]/g,(full,target,label)=>ids.has(target)?`[[${ref(target)}${label??""}]]`:full);
     return workspaceSchema.parse({ schemaVersion: 1,
-        worlds: [...current.worlds, ...incoming.worlds.map(w => ({ ...w, id: ref(w.id), name: (w.name + " (imported)").slice(0, 160), archived: false, ...(w.templates ? { templates: w.templates.map(t => { if (!t.campaignId) return t; const { campaignId, ...rest } = t; return ids.has(campaignId) ? { ...rest, campaignId: ref(campaignId) } : rest; }) } : {}) }))],
-        campaigns: [...current.campaigns, ...incoming.campaigns.map(c => { const copy = { ...c, id: ref(c.id), worldId: ref(c.worldId), ...(c.linkedWorldIds?.some(w => ids.has(w)) ? { linkedWorldIds: c.linkedWorldIds.filter(w => ids.has(w)).map(ref) } : {}), ...(c.frontPage ? { frontPage: { widgets: c.frontPage.widgets.map(w => w.type === "links" ? { ...w, links: w.links.filter(l => !l.entryId || ids.has(l.entryId)).map(l => l.entryId ? { ...l, entryId: ref(l.entryId) } : l) } : w) } } : {}), ...(c.sidebar ? { sidebar: remapSidebarPages(c.sidebar, ids) } : {}) }; delete copy.maptableCampaignId; delete copy.discord; if (copy.slug && current.campaigns.some(x => x.slug === copy.slug)) delete copy.slug; if (!c.linkedWorldIds?.some(w => ids.has(w))) delete copy.linkedWorldIds; return copy; })],
+        worlds: [...current.worlds, ...incoming.worlds.map(w => ({ ...w, id: ref(w.id), name: (w.name + " (imported)").slice(0, 160), archived: false, ...(w.wikiHome ? { wikiHome: remapWikiHome(w.wikiHome, ids) } : {}), ...(w.templates ? { templates: w.templates.map(t => { if (!t.campaignId) return t; const { campaignId, ...rest } = t; return ids.has(campaignId) ? { ...rest, campaignId: ref(campaignId) } : rest; }) } : {}) }))],
+        campaigns: [...current.campaigns, ...incoming.campaigns.map(c => { const copy = { ...c, id: ref(c.id), worldId: ref(c.worldId), ...(c.linkedWorldIds?.some(w => ids.has(w)) ? { linkedWorldIds: c.linkedWorldIds.filter(w => ids.has(w)).map(ref) } : {}), ...(c.frontPage ? { frontPage: { widgets: c.frontPage.widgets.map(w => w.type === "links" ? { ...w, links: w.links.filter(l => !l.entryId || ids.has(l.entryId)).map(l => l.entryId ? { ...l, entryId: ref(l.entryId) } : l) } : w) } } : {}), ...(c.sidebar ? { sidebar: remapSidebarPages(c.sidebar, ids) } : {}), ...(c.wikiHome ? { wikiHome: remapWikiHome(c.wikiHome, ids) } : {}) }; delete copy.maptableCampaignId; delete copy.discord; if (copy.slug && current.campaigns.some(x => x.slug === copy.slug)) delete copy.slug; if (!c.linkedWorldIds?.some(w => ids.has(w))) delete copy.linkedWorldIds; return copy; })],
         entries: [...current.entries, ...incoming.entries.map(e => ({ ...e, id: ref(e.id), worldId: ref(e.worldId), campaignId: e.campaignId ? ref(e.campaignId) : null, parentId: e.parentId ? ref(e.parentId) : null, mapData:e.mapData?{...e.mapData,...(e.mapData.zoomOf?{zoomOf:ids.has(e.mapData.zoomOf.mapId)?{...e.mapData.zoomOf,mapId:ref(e.mapData.zoomOf.mapId)}:undefined}:{}),pins:e.mapData.pins.map(p=>({...p,entryId:p.entryId?ids.get(p.entryId)??null:null,areaMapId:p.areaMapId?ids.get(p.areaMapId)??null:p.areaMapId,weatherLinks:p.weatherLinks?.map(l=>({...l,campaignId:ref(l.campaignId)}))}))}:undefined, body:links(e.body), tabs:e.tabs?.map(t=>({...t,body:links(t.body)})), character:e.character?{...e.character,statsByCampaign:Object.fromEntries(Object.entries(e.character.statsByCampaign).map(([cid,values])=>[ref(cid),values]))}:undefined, quest:e.quest?{...e.quest,giverId:e.quest.giverId?ids.get(e.quest.giverId)??null:null,placeId:e.quest.placeId?ids.get(e.quest.placeId)??null:null,...(e.quest.rewardIds?{rewardIds:e.quest.rewardIds.flatMap(id=>ids.get(id)??[])}:{}),...(e.quest.linkIds?{linkIds:e.quest.linkIds.flatMap(id=>ids.get(id)??[])}:{}),objectives:e.quest.objectives.map(o=>({...o,...(o.targetId?{targetId:ids.get(o.targetId)??null}:{}),...(o.whereId?{whereId:ids.get(o.whereId)??null}:{})}))}:undefined, org:e.org?remapOrg(e.org,ids):undefined, vehicle:e.vehicle?remapVehicle(e.vehicle,id=>ids.get(id)):undefined, store:e.store?remapStore(e.store,id=>ids.get(id)):undefined, sector:e.sector?{...e.sector,systems:e.sector.systems.map(x=>({...x,pageId:x.pageId?ids.get(x.pageId):undefined}))}:undefined, starSystem:e.starSystem?remapSystem(e.starSystem,id=>ids.get(id)):undefined, planet:e.planet?{...e.planet,systemPageId:ids.get(e.planet.systemPageId)??e.planet.systemPageId,worldMapId:e.planet.worldMapId?ids.get(e.planet.worldMapId):undefined}:undefined, profile:e.profile?remapProfile(e.profile,ids):undefined, ties:remapTies(e.ties,ids), timeline:e.timeline?remapTimeline(e.timeline,ids):undefined, codex:e.codex?{...e.codex,found:Object.fromEntries(Object.entries(e.codex.found).map(([cid,f])=>[ref(cid),f]))}:undefined }))],
     });
 }

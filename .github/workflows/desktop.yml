@@ -28,9 +28,19 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npx electron-builder --win portable --publish never
-      - uses: actions/upload-artifact@v4
+      - name: Portable .exe (one file; unpacks itself on every start, so it opens slowly)
+        uses: actions/upload-artifact@v4
         with:
           name: GameMasterOS-exe
           path: desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+      - name: Fast-start folder (unzip once, then run "Game Master OS.exe" inside)
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameMasterOS-folder
+          path: desktop/dist/win-unpacked/
+          # The bundled server lives in resources/app-server/.next, which upload-artifact skips unless told otherwise.
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 30

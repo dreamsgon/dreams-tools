@@ -1,6 +1,6 @@
 "use client";
 import { useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpRight, Backpack, CalendarDays, Check, ChevronDown, ChevronRight, Dices, Eye, EyeOff, Globe, Goal, GripVertical, LayoutTemplate, Library, Link as LinkIcon, ListChecks, Map as MapIcon, Network, Palette, Pencil, Plus, ScrollText, Search, Settings, SlidersHorizontal, Sparkles, Tag, Trash2, Users, X } from "lucide-react";
+import { ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpRight, Backpack, CalendarDays, Check, ChevronDown, ChevronRight, Dices, Eye, EyeOff, Globe, Goal, GripVertical, House, LayoutTemplate, Library, Link as LinkIcon, ListChecks, Map as MapIcon, Network, Palette, Pencil, Plus, ScrollText, Search, Settings, SlidersHorizontal, Sparkles, Tag, Trash2, Users, X } from "lucide-react";
 import "./sidebar-nav.css";
 import { ToolDialog } from "./tool-dialog";
 import { TagChip, useTags } from "../tags";
@@ -42,6 +42,8 @@ export type SidebarNavProps = {
   onView: (v: ViewId) => void;
   onTool: (t: ToolId) => void;
   onPage: (id: string) => void;
+  /** The Wiki main page of this campaign (or world): always first in the menu. */
+  onHome?: () => void;
   /** The built-in sections' bodies, or null where they don't show (Campaign Notes without a campaign). */
   builtIn: Record<BuiltInSection, ReactNode | null>;
   /** A category's +: a new page that shows in it. */
@@ -75,11 +77,12 @@ export function SidebarNav(p: SidebarNavProps) {
   const hiddenGroups = new Set(sectionsUnder(layout).filter(s => s.heading && (!s.on || !p.isOpen(`grp:${s.id}`))).map(s => s.id));
   return <>
     <div className="character-nav">
+      {p.onHome && <button className={`campaign-link sb-home ${!p.view && !p.selected ? "active" : ""}`} aria-current={!p.view && !p.selected ? "page" : undefined} onClick={p.onHome}><House size={16} /> Main page</button>}
       {nav.map(x => { const Icon = viewIcons[x.id]; return <button key={x.id} className={`campaign-link ${p.view === x.id ? "active" : ""}`} onClick={() => p.onView(x.id)}><Icon size={16} /> {navLabels[x.id]}</button>; })}
       {campaign && !member && <div className="button-row sb-quick">
         {quick.map(l => l.type === "web"
-          ? <a key={l.id} className="text-button" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>
-          : <button key={l.id} className="text-button" onClick={() => go(l, p)}>{linkLabel(l, p.pages)}</button>)}
+          ? <a key={l.id} className="sb-chip" href={l.url} target="_blank" rel="noopener noreferrer"><LinkGlyph link={l} p={p} /><span>{l.label}</span></a>
+          : <button key={l.id} className="sb-chip" onClick={() => go(l, p)}><LinkGlyph link={l} p={p} /><span>{linkLabel(l, p.pages)}</span></button>)}
         <button className="sb-customize-button icon-button" title="Customize sidebar" aria-label="Customize sidebar" onClick={() => p.setDraft(layout)}><SlidersHorizontal size={14} /></button>
       </div>}
     </div>
