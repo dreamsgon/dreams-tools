@@ -1,4 +1,5 @@
 "use client";
+import { startPolling } from "@/lib/poll-pace";
 import { jsonEqual } from "@/lib/json-equal";
 import { activeSceneId, editWorkspace } from "@/lib/maptable-commit";
 import { uiZoom } from "@/lib/appearance";
@@ -627,11 +628,12 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
     window.addEventListener("blur", blur);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
-    const interval = setInterval(refresh, 2000);
+    // Every 5 s while the map is in use, every 30 s once it sits untouched (lib/poll-pace.ts); focus and showing the tab refresh at once.
+    const stopPolling = startPolling(refresh, { activeMs: 5000, idleMs: 30_000, onShow: false });
     return () => {
       disposed = true;
       controller?.abort();
-      clearInterval(interval);
+      stopPolling();
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", up, true);

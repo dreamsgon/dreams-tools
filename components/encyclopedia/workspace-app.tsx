@@ -1,4 +1,5 @@
 "use client";
+import { startPolling } from "@/lib/poll-pace";
 import { readRemembered, remember } from "@/lib/navigation-state";
 import SaveChip from "../save-chip";
 import { altStep } from "../folder-reorder";
@@ -404,7 +405,7 @@ export default function WorkspaceApp() {
     useEffect(() => { pollRef.current = poll; });
     // The Admin CP changed the banner picture: take in the campaign's new look now, not at the next poll.
     useEffect(() => { const again = () => void pollRef.current(); window.addEventListener(BANNER_CHANGED, again); return () => window.removeEventListener(BANNER_CHANGED, again); }, []);
-    useEffect(() => { if (!loaded) return; const tick = setInterval(() => void pollRef.current(), 8000), look = () => { if (!document.hidden) void pollRef.current(); }; document.addEventListener("visibilitychange", look); window.addEventListener("focus", look); return () => { clearInterval(tick); document.removeEventListener("visibilitychange", look); window.removeEventListener("focus", look); }; }, [loaded]);
+    useEffect(() => { if (!loaded) return; const stop = startPolling(() => void pollRef.current(), { activeMs: 8000, idleMs: 30_000, onShow: false }), look = () => { if (!document.hidden) void pollRef.current(); }; document.addEventListener("visibilitychange", look); window.addEventListener("focus", look); return () => { stop(); document.removeEventListener("visibilitychange", look); window.removeEventListener("focus", look); }; }, [loaded]);
     /** Save a new workspace, or a change worked out from the latest one so changes made in the same moment don't undo each other. */
     function change(input: Workspace | ((latest: Workspace) => Workspace)) { if (memberReadOnly()) { setToast(CO_GM_READ_ONLY); return false; } const next = typeof input === 'function' ? input(current.current) : input; if (next === current.current) return true; const refused = memberRef() ? coGmRefusal(current.current, next, uploaded(), memberHtml()) : null; if (refused) { setToast(refused); return false; } const checked=checkWorkspace(next); if(!checked.success){setToast(checked.message);return false;}const tooBig=sizeProblem(next,memberRef()?PART_LIMITS[PART_LIMITS.length-1]:partLimit,memberRef()?TOTAL_LIMIT:totalLimit);if(tooBig){setToast(tooBig);return false;} current.current = next; setData(next); version.current++; setUnsaved(n => n + 1); setStatus("Unsaved changes"); if (timer.current)
         clearTimeout(timer.current); timer.current = autosave.ref.current ? setTimeout(save, 600) : null; return true; }
