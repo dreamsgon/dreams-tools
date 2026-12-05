@@ -1469,9 +1469,8 @@ body:has(.enc-bar) .standard-dice-dock{bottom:calc(74px + env(safe-area-inset-bo
 .page-contents .backlink{display:block;color:var(--ink);margin:8px 0}
 .page-contents .backlink:hover{color:var(--accent)}
 .page-contents .backlink.sub{padding-left:12px;color:var(--muted)}
-/* Write: text and preview side by side */
+/* Write: the text box keeps the page's reading width, so the side panel stays put (Preview swaps in the page in place). */
 .article-toolbar{flex-wrap:wrap}
-.article-layout.writing{grid-template-columns:minmax(0,1180px) 220px;gap:48px}
 .write-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
 .write-preview{min-width:0;position:sticky;top:12px;max-height:calc(100vh / var(--ui-zoom, 1) - 24px);overflow:auto}
 .write-preview-label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line)}
