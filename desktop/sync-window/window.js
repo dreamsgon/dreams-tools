@@ -32,24 +32,55 @@ function renderCheck(c) {
   $("pending").textContent = parts.length ? parts.join(", ") + "." : "Up to date.";
 }
 
-async function refresh() {
-  const s = await window.gmosSync.status();
-  $("setup").hidden = !!s.folder;
-  $("main").hidden = !s.folder;
-  if (!s.folder) {
-    $("suggestion").hidden = !s.suggestion;
-    if (s.suggestion) $("suggestion").textContent = `Found your Google Drive at ${s.suggestion}.`;
-    $("nodrive").hidden = !!s.suggestion;
-    return;
+let status = null;
+let editingClient = false;
+
+/** Shows the setup cards (no place chosen, signed out, or Change… pressed) or the sync screen. */
+function render(showSetup) {
+  const g = status.google;
+  const ready = status.mode === "folder" ? !!status.folder : status.mode === "google" ? g.signedIn : false;
+  const setup = showSetup || !ready;
+  $("setup").hidden = !setup;
+  $("main").hidden = setup;
+  $("backToMain").hidden = !(setup && ready);
+  $("signedOut").hidden = !(status.mode === "google" && !g.signedIn);
+  $("clientForm").hidden = g.client && !editingClient;
+  $("cancelClient").hidden = !g.client;
+  $("signInBox").hidden = !g.client || editingClient;
+  $("clientShown").textContent = g.clientId.replace(/^(.{12}).*(\.apps\.googleusercontent\.com)$/, "$1…$2");
+  $("waiting").hidden = !g.signingIn;
+  $("suggestion").hidden = !status.suggestion;
+  if (status.suggestion) $("suggestion").textContent = `Found Google Drive for Desktop at ${status.suggestion}.`;
+  if (status.mode === "google") {
+    $("target").textContent = `Google Drive${g.account ? ` (${g.account})` : ""} › My Drive › Game Master OS sync`;
+    $("target").className = "value";
+    $("signOut").hidden = false;
+    $("openTarget").textContent = "Open Google Drive";
+    $("openTarget").onclick = () => window.gmosSync.open("drive-web");
+  } else {
+    $("target").textContent = status.folder;
+    $("target").className = "value folder";
+    $("signOut").hidden = true;
+    $("openTarget").textContent = "Open in Explorer";
+    $("openTarget").onclick = () => window.gmosSync.open("folder");
   }
-  $("folder").textContent = s.folder;
-  await check();
+  return setup;
+}
+
+async function refresh(showSetup = false) {
+  status = await window.gmosSync.status();
+  if (!render(showSetup)) await check();
 }
 
 async function check() {
   setBusy(true, "Checking…");
   try { const c = await window.gmosSync.check(); renderCheck(c); return c; }
-  catch (e) { show("error", reason(e)); return null; }
+  catch (e) {
+    show("error", reason(e));
+    // An expired Google sign-in: back to the sign-in card.
+    if (/sign in with google/i.test(reason(e))) { setBusy(false); status = await window.gmosSync.status(); render(true); }
+    return null;
+  }
   finally { setBusy(false); }
 }
 
@@ -111,7 +142,7 @@ async function apply(choice) {
     }
     setBusy(false);
     await check();
-    show("ok", text + (r.counts.upload ? " Google Drive uploads it in the background." : ""), extra);
+    show("ok", text + (r.counts.upload && status.mode === "folder" ? " Google Drive for Desktop uploads it in the background." : ""), extra);
   } catch (e) {
     setBusy(false);
     show("error", reason(e));
@@ -130,9 +161,32 @@ $("sync").onclick = async () => {
 $("cancelDecide").onclick = closeDecide;
 $("forceLocal").onclick = async () => { const c = await check(); if (c) decide(c, "force-local"); };
 $("forceDrive").onclick = async () => { const c = await check(); if (c) decide(c, "force-remote"); };
-for (const id of ["choose", "change"]) $(id).onclick = async () => {
+$("choose").onclick = async () => {
   try { if (await window.gmosSync.choose()) { show("", ""); await refresh(); } }
   catch (e) { show("error", reason(e)); }
+};
+$("change").onclick = () => { show("", ""); render(true); };
+$("backToMain").onclick = () => refresh();
+$("saveClient").onclick = async () => {
+  try {
+    await window.gmosSync.googleClient({ clientId: $("clientId").value, clientSecret: $("clientSecret").value });
+    editingClient = false; $("clientSecret").value = ""; show("", "");
+    status = await window.gmosSync.status(); render(true);
+  } catch (e) { show("error", reason(e)); }
+};
+$("editClient").onclick = () => { editingClient = true; $("clientId").value = status.google.clientId; render(true); };
+$("cancelClient").onclick = () => { editingClient = false; render(true); };
+$("signIn").onclick = async () => {
+  show("", "");
+  $("signIn").disabled = true; $("waiting").hidden = false;
+  try { await window.gmosSync.googleSignIn(); await refresh(); }
+  catch (e) { show("error", reason(e)); }
+  finally { $("signIn").disabled = false; $("waiting").hidden = true; }
+};
+$("signOut").onclick = async () => {
+  await window.gmosSync.googleSignOut();
+  show("ok", "Signed out of Google. Your data on this computer and in Google Drive stays as it is.");
+  status = await window.gmosSync.status(); render(true);
 };
 for (const b of document.querySelectorAll("[data-open]")) b.onclick = () => window.gmosSync.open(b.dataset.open);
 

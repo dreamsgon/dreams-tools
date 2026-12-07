@@ -30,6 +30,10 @@
   .error { border-left: 3px solid var(--bad); padding-left: 10px; color: #f3c6bf; }
   .ok { border-left: 3px solid var(--accent); padding-left: 10px; }
   .pending { font-weight: 600; }
+  .field { display: block; margin-top: 8px; color: var(--muted); }
+  .field input { display: block; width: 100%; margin-top: 3px; padding: 7px 9px; border-radius: 7px; border: 1px solid #45504c; background: #151918; color: var(--text); font: 12.5px ui-monospace, Consolas, monospace; }
+  ol { margin: 6px 0; padding-left: 20px; } ol li { margin: 4px 0; color: var(--text); font-size: 12.5px; }
+  .steps { margin: 4px 0 6px; color: var(--text); }
   ul { margin: 6px 0; padding-left: 20px; }
   li { overflow-wrap: anywhere; font-size: 12.5px; color: var(--muted); }
   details { margin-top: 16px; color: var(--muted); }
@@ -41,18 +45,48 @@
   <h1>Sync with Google Drive</h1>
   <p class="muted small">Copies your campaigns, maps and pictures to a folder in your Google Drive, and brings back changes made on another computer. It only runs when you click Sync now.</p>
 
-  <section id="setup" class="card" hidden>
-    <p><strong>Pick a folder in your Google Drive.</strong></p>
-    <p class="muted small">This needs Google Drive for Desktop, which shows your Drive as a folder on this computer (usually <span class="folder">G:\My Drive</span>). If you pick My Drive itself, a "Game Master OS sync" folder is made inside it.</p>
-    <p id="suggestion" class="small" hidden></p>
-    <p id="nodrive" class="small note" hidden>Google Drive for Desktop wasn't found on this computer. <button class="link" data-open="install">Get Google Drive for Desktop</button>, sign in, then come back here.</p>
-    <div class="inline"><button class="primary" id="choose">Choose Google Drive folder…</button></div>
+  <div id="message" hidden></div>
+
+  <section id="setup" hidden>
+    <div class="card">
+      <p><strong>Sign in with Google</strong> <span class="muted small">(recommended)</span></p>
+      <p class="muted small">The app uploads to your Google Drive itself, into a "Game Master OS sync" folder in My Drive. It can only see the files it makes there, nothing else in your Drive.</p>
+      <p id="signedOut" class="small note" hidden>You're signed out of Google. Sign in to keep syncing.</p>
+      <div id="clientForm" hidden>
+        <p class="small">One-time setup: the app needs its own sign-in details from Google Cloud. It's free and takes about five minutes.</p>
+        <details class="steps">
+          <summary>How to get them</summary>
+          <ol class="small">
+            <li><button class="link" data-open="cloud">Open Google Cloud</button> and sign in with the Google account to sync to. Make a project if it asks (any name, for example "Game Master OS").</li>
+            <li><button class="link" data-open="drive-api">Turn on the Google Drive API</button> for that project (Enable).</li>
+            <li>Under <b>Google Auth Platform</b> (or <b>OAuth consent screen</b>), set it up: app name "Game Master OS", your email, audience <b>External</b>. Under <b>Audience</b>, add your Gmail address as a test user, or click <b>Publish app</b> if it lets you (then the sign-in doesn't expire after a week).</li>
+            <li>Under <b>Clients</b> (or <b>Credentials</b>), <b>Create client</b> › Application type <b>Desktop app</b> › Create.</li>
+            <li>Copy the <b>Client ID</b> and <b>Client secret</b> into the boxes below.</li>
+          </ol>
+        </details>
+        <label class="field small">Client ID<input id="clientId" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com"></label>
+        <label class="field small">Client secret<input id="clientSecret" autocomplete="off" spellcheck="false" placeholder="GOCSPX-…"></label>
+        <div class="inline"><button class="primary" id="saveClient">Save</button><button id="cancelClient" hidden>Cancel</button></div>
+      </div>
+      <div id="signInBox" hidden>
+        <div class="inline"><button class="primary" id="signIn">Sign in with Google</button></div>
+        <p id="waiting" class="small muted" hidden>Finish signing in in your browser, then come back here.</p>
+        <p class="small muted">Sign-in details: <span id="clientShown" class="folder"></span> <button class="link" id="editClient">Change</button></p>
+      </div>
+    </div>
+    <div class="card">
+      <p><strong>Or use Google Drive for Desktop</strong></p>
+      <p class="muted small">If you have Google's Drive app, the sync can go to a folder it shows on this computer (usually <span class="folder">G:\My Drive</span>) and Google's app uploads it.</p>
+      <p id="suggestion" class="small" hidden></p>
+      <div class="inline"><button id="choose">Choose Google Drive folder…</button></div>
+    </div>
+    <div class="inline"><button id="backToMain" hidden>Back</button></div>
   </section>
 
   <section id="main" hidden>
     <div class="card">
-      <div class="row"><span class="label">Drive folder</span><span class="value folder" id="folder"></span></div>
-      <div class="inline"><button id="change">Change folder…</button><button data-open="folder">Open in Explorer</button></div>
+      <div class="row"><span class="label">Syncing to</span><span class="value" id="target"></span></div>
+      <div class="inline"><button id="change">Change…</button><button id="openTarget">Open</button><button id="signOut" hidden>Sign out of Google</button></div>
     </div>
     <div class="card">
       <div class="row"><span class="label">This computer</span><span class="value" id="local">…</span></div>
@@ -60,8 +94,6 @@
       <div class="row"><span class="label">Last synced</span><span class="value" id="last">…</span></div>
       <p id="pending" class="pending" hidden></p>
     </div>
-
-    <div id="message" hidden></div>
 
     <section id="decide" class="card" hidden>
       <p id="decideText"></p>
@@ -75,7 +107,7 @@
     </section>
 
     <button class="primary big" id="sync">Sync now</button>
-    <p class="muted small">Save what you're working on first: if changes come down from Google Drive, the app's pages reload. Sync one computer at a time, and let Google Drive finish uploading before you sync on another.</p>
+    <p class="muted small">Save what you're working on first: if changes come down from Google Drive, the app's pages reload. Sync one computer at a time (with Google Drive for Desktop, let it finish uploading before you sync on another).</p>
 
     <details>
       <summary>More options</summary>

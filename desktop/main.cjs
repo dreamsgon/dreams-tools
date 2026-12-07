@@ -16,12 +16,13 @@
  * its saved settings carry over to the next start. The server's own compiled code is cached too (NODE_COMPILE_CACHE).
  * Each start writes its timings to the server log.
  */
-const { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, screen, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const { DriveSync, findMyDrive } = require("./drive-sync.cjs");
+const { GoogleAuth, GoogleDriveStore } = require("./google-drive.cjs");
 
 const repo = path.resolve(__dirname, "..");
 /** The port tried first on a computer that has never run the app. Any free port is used when it is taken. */
@@ -202,12 +203,22 @@ function createWindow(url = origin + "/") {
 
 // Google Drive sync (desktop/drive-sync.cjs): only when the person clicks Sync now, never on its own.
 let driveSync = null;
+let googleAuth = null;
 let syncWindow = null;
 let syncing = false;
+let signingIn = false;
+// The Google sign-in is kept encrypted for this Windows user (safeStorage) where the system offers it.
+const protect = text => safeStorage.isEncryptionAvailable() ? "ss:" + safeStorage.encryptString(text).toString("base64") : "b64:" + Buffer.from(text).toString("base64");
+const unprotect = text => text.startsWith("ss:") ? safeStorage.decryptString(Buffer.from(text.slice(3), "base64")) : Buffer.from(text.slice(4), "base64").toString();
+// A stand-in Google for trying the window from a checkout (never in the built app).
+const testGoogle = !app.isPackaged && process.env.GMOS_TEST_GOOGLE ? JSON.parse(process.env.GMOS_TEST_GOOGLE) : null;
+const openBrowser = url => testGoogle ? fetch(url) : shell.openExternal(url);
+const google = () => googleAuth ??= new GoogleAuth({ file: path.join(app.getPath("userData"), "google-auth.json"), encrypt: protect, decrypt: unprotect, ...(testGoogle ? { endpoints: testGoogle } : {}) });
 const sync = () => driveSync ??= new DriveSync({
   dataDir: dataDir(),
   stateFile: path.join(app.getPath("userData"), "drive-sync.json"),
   backupRoot: path.join(app.getPath("userData"), "sync-backups"),
+  google: () => new GoogleDriveStore({ token: fresh => google().token(fresh), ...(testGoogle ? { api: testGoogle.api } : {}) }),
 });
 
 function openSyncWindow() {
@@ -245,9 +256,28 @@ async function chooseSyncFolder() {
 function registerSyncHandlers() {
   ipcMain.handle("sync:status", event => {
     fromSyncWindow(event);
-    return { folder: sync().folder, suggestion: sync().folder ? "" : findMyDrive() };
+    const g = google();
+    return {
+      mode: sync().mode, folder: sync().folder, suggestion: findMyDrive(),
+      google: { client: !!g.client, clientId: g.client?.clientId || "", signedIn: g.signedIn, account: g.account, signingIn },
+    };
   });
   ipcMain.handle("sync:choose", event => { fromSyncWindow(event); return chooseSyncFolder(); });
+  ipcMain.handle("sync:google-client", (event, client) => { fromSyncWindow(event); google().setClient(client); return true; });
+  ipcMain.handle("sync:google-signin", async event => {
+    fromSyncWindow(event);
+    if (signingIn) throw Error("Sign-in is already open in your browser.");
+    signingIn = true;
+    try {
+      await google().signIn(openBrowser);
+      sync().use("google");
+    } finally {
+      signingIn = false;
+      if (syncWindow && !syncWindow.isDestroyed()) { syncWindow.show(); syncWindow.focus(); }
+    }
+    return true;
+  });
+  ipcMain.handle("sync:google-signout", async event => { fromSyncWindow(event); await google().signOut(); return true; });
   ipcMain.handle("sync:check", event => { fromSyncWindow(event); return sync().check(); });
   ipcMain.handle("sync:run", async (event, choice) => {
     fromSyncWindow(event);
@@ -269,6 +299,9 @@ function registerSyncHandlers() {
     fromSyncWindow(event);
     const backups = path.join(app.getPath("userData"), "sync-backups");
     if (what === "install") return shell.openExternal("https://www.google.com/drive/download/");
+    if (what === "cloud") return shell.openExternal("https://console.cloud.google.com/apis/credentials");
+    if (what === "drive-api") return shell.openExternal("https://console.cloud.google.com/apis/library/drive.googleapis.com");
+    if (what === "drive-web") return shell.openExternal("https://drive.google.com/drive/my-drive");
     if (what === "folder" && sync().folder) return shell.openPath(fs.existsSync(sync().folder) ? sync().folder : sync().state.data.folder);
     if (what === "backups") { fs.mkdirSync(backups, { recursive: true }); return shell.openPath(backups); }
     // A backup folder named by a sync result; only ones inside the backups folder.

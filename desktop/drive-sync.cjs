@@ -2,12 +2,13 @@
  * Google Drive sync for Game Master OS (docs/GAME_MASTER_OS.md, "Sync with Google Drive").
  *
  * Nothing here runs on its own: the person clicks Sync now in the desktop app. The app's data folder (objects/ and
- * meta/, the files LocalBucket keeps) is copied to and from a folder the person picks inside Google Drive for
- * Desktop's folder, which Google's own app then uploads. This file needs only Node.js (no Electron), so it is tested
- * with node --test (tests/drive-sync.test.mjs).
+ * meta/, the files LocalBucket keeps) is copied to and from a store: Google Drive itself, through its API after the
+ * person signs in to Google (GoogleDriveStore in google-drive.cjs), or a folder the person picks inside Google Drive
+ * for Desktop's folder, which Google's own app then uploads (FolderStore). This file needs only Node.js (no
+ * Electron), so it is tested with node --test (tests/drive-sync.test.mjs, tests/drive-sync-google.test.mjs).
  *
- * The Drive folder holds data/<same files> and gmos-sync.json, a manifest listing every file with its size and
- * SHA-256, which computer saved it and when. The manifest is written last, so it is the point at which a push counts.
+ * A store holds the files and gmos-sync.json, a manifest listing every file with its size and SHA-256, which
+ * computer saved it and when. The manifest is written last, so it is the point at which a push counts.
  * This computer keeps drive-sync.json beside its data folder: the chosen folder, the file list both sides agreed on at
  * the last sync (the "base"), and a cache of file hashes by size and modified time.
  *
@@ -104,15 +105,20 @@ function findMyDrive(platform = process.platform) {
   return candidates.find(dir => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } }) || "";
 }
 
+/** Reads a manifest's text; throws a SyncError the person can act on when it is damaged or from another version. */
+function parseManifest(text) {
+  let manifest;
+  try { manifest = JSON.parse(text); } catch { throw new SyncError("manifest", `${MANIFEST} in Google Drive is damaged or still downloading. Wait a minute and try again.`); }
+  if (!manifest || manifest.format !== FORMAT || typeof manifest.files !== "object")
+    throw new SyncError("manifest", "Google Drive's copy was saved by a newer or different version of Game Master OS. Update the app on this computer first.");
+  return manifest;
+}
+
 async function readManifest(remoteDir) {
   let text;
   try { text = await fsp.readFile(path.join(remoteDir, MANIFEST), "utf8"); }
   catch (e) { if (e.code === "ENOENT") return null; throw e; }
-  let manifest;
-  try { manifest = JSON.parse(text); } catch { throw new SyncError("manifest", `${MANIFEST} in the Google Drive folder is damaged or still downloading. Wait a minute and try again.`); }
-  if (!manifest || manifest.format !== FORMAT || typeof manifest.files !== "object")
-    throw new SyncError("manifest", "The Google Drive folder was saved by a newer or different version of Game Master OS. Update the app on this computer first.");
-  return manifest;
+  return parseManifest(text);
 }
 
 const same = (a, b) => (a ? a.hash : null) === (b ? b.hash : null);
@@ -204,12 +210,37 @@ async function pruneBackups(backupRoot, keep = KEEP_BACKUPS) {
   for (const name of names.slice(0, Math.max(0, names.length - keep))) await fsp.rm(path.join(backupRoot, name), { recursive: true, force: true });
 }
 
+/** Runs `work` on each item, `limit` at a time (Drive's API is faster with a few requests in flight). */
+async function pool(items, limit, work) {
+  let next = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) { const i = next++; await work(items[i], i); }
+  });
+  await Promise.all(runners);
+}
+
+/**
+ * Where synced copies are kept. A folder on this computer that Google Drive for Desktop uploads (FolderStore, the
+ * files at data/<rel>), or Google Drive itself through its API (GoogleDriveStore in google-drive.cjs). Each has:
+ * readManifest(), get(rel, entry) -> bytes or null, put(rel, bytes, entry), remove(rel, entry), writeManifest(m),
+ * finish(m) (tidy up once the manifest is written), and `parallel` (how many transfers at once).
+ */
+class FolderStore {
+  constructor(dir) { this.dir = dir; this.parallel = 1; }
+  readManifest() { return readManifest(this.dir); }
+  async get(rel) { try { return await fsp.readFile(fromRel(path.join(this.dir, "data"), rel)); } catch { return null; } }
+  put(rel, bytes) { return writeAtomic(fromRel(path.join(this.dir, "data"), rel), bytes); }
+  remove(rel) { return fsp.rm(fromRel(path.join(this.dir, "data"), rel), { force: true }); }
+  writeManifest(manifest) { return writeAtomic(path.join(this.dir, MANIFEST), JSON.stringify(manifest)); }
+  async finish() { /* Drive for Desktop uploads the folder itself */ }
+}
+
 /**
  * Carries out a resolved plan (no conflicts left). Order: check every download against the manifest (Google Drive may
- * still be downloading the latest copy) and stage it; back up what will be replaced; then put downloads in place, upload,
+ * still be bringing the latest copy) and stage it; back up what will be replaced; then put downloads in place, upload,
  * and write the new manifest last. Returns { files, manifest, backup } where files is the new base.
  */
-async function applySync({ dataDir, remoteDir, plan, manifest, backupRoot, computer = os.hostname(), now = new Date() }) {
+async function applySync({ dataDir, store, plan, manifest, backupRoot, computer = os.hostname(), now = new Date() }) {
   if (plan.conflicts.length) throw Error("Decide the conflicts first.");
   const remote = manifest ? manifest.files : {};
   const result = { ...remote };
@@ -217,7 +248,7 @@ async function applySync({ dataDir, remoteDir, plan, manifest, backupRoot, compu
   const backup = path.join(backupRoot, stamp);
   let backedUp = 0;
   const unchanged = async () => {
-    const current = await readManifest(remoteDir);
+    const current = await store.readManifest();
     if ((current && current.snapshot) !== (manifest && manifest.snapshot))
       throw new SyncError("changed", "Another computer synced to Google Drive just now. Click Sync now again.");
   };
@@ -228,15 +259,14 @@ async function applySync({ dataDir, remoteDir, plan, manifest, backupRoot, compu
   await fsp.rm(staging, { recursive: true, force: true });
   try {
     const staged = [];
-    for (const [i, rel] of plan.download.entries()) {
-      let bytes;
-      try { bytes = await fsp.readFile(fromRel(path.join(remoteDir, "data"), rel)); } catch { bytes = null; }
+    await pool(plan.download, store.parallel, async (rel, i) => {
+      const bytes = await store.get(rel, remote[rel]);
       if (!bytes || bytes.byteLength !== remote[rel].size || hashBytes(bytes) !== remote[rel].hash)
-        throw new SyncError("not-ready", "Google Drive hasn't finished downloading the latest copy to this computer yet. Wait a minute (check the Google Drive icon by the clock) and try again.");
+        throw new SyncError("not-ready", store.notReady || "Google Drive hasn't finished bringing the latest copy to this computer yet. Wait a minute (check the Google Drive icon by the clock) and try again.");
       const temp = path.join(staging, String(i));
       await writeAtomic(temp, bytes);
       staged.push([rel, temp]);
-    }
+    });
 
     // 2. Backups of this computer's files that will be replaced or deleted, and of Drive files a conflict overwrites.
     for (const rel of [...plan.download, ...plan.deleteLocal]) {
@@ -244,8 +274,8 @@ async function applySync({ dataDir, remoteDir, plan, manifest, backupRoot, compu
       if (fs.existsSync(file)) { await copyInto(file, fromRel(path.join(backup, "this computer"), rel)); backedUp++; }
     }
     for (const rel of plan.backupRemote || []) {
-      const file = fromRel(path.join(remoteDir, "data"), rel);
-      if (fs.existsSync(file)) { await copyInto(file, fromRel(path.join(backup, "google drive"), rel)); backedUp++; }
+      const bytes = remote[rel] ? await store.get(rel, remote[rel]) : null;
+      if (bytes) { await writeAtomic(fromRel(path.join(backup, "google drive"), rel), bytes); backedUp++; }
     }
 
     // 3. Downloads and local deletes, each under its key's lock.
@@ -268,21 +298,23 @@ async function applySync({ dataDir, remoteDir, plan, manifest, backupRoot, compu
   const changesDrive = plan.upload.length || plan.deleteRemote.length || !manifest;
   let written = manifest;
   if (changesDrive) {
-    for (const rel of plan.upload) {
+    await pool(plan.upload, store.parallel, async rel => {
       let bytes;
-      try { bytes = await fsp.readFile(fromRel(dataDir, rel)); } catch { delete result[rel]; continue; } // deleted meanwhile
-      await writeAtomic(fromRel(path.join(remoteDir, "data"), rel), bytes);
-      result[rel] = { size: bytes.byteLength, hash: hashBytes(bytes) };
-    }
+      try { bytes = await fsp.readFile(fromRel(dataDir, rel)); } catch { delete result[rel]; return; } // deleted meanwhile
+      const entry = { size: bytes.byteLength, hash: hashBytes(bytes) };
+      await store.put(rel, bytes, entry);
+      result[rel] = entry;
+    });
     for (const rel of plan.deleteRemote) {
-      await fsp.rm(fromRel(path.join(remoteDir, "data"), rel), { force: true });
+      await store.remove(rel, remote[rel]);
       delete result[rel];
     }
     // history: the snapshots this one builds on, so a computer can tell whether Drive's copy includes its last sync.
     const history = manifest ? [...(manifest.history || []), manifest.snapshot].slice(-100) : [];
     await unchanged();
     written = { format: FORMAT, app: "Game Master OS", snapshot: randomUUID(), savedAt: now.toISOString(), computer, history, files: result };
-    await writeAtomic(path.join(remoteDir, MANIFEST), JSON.stringify(written));
+    await store.writeManifest(written);
+    await store.finish(written);
   }
   if (backedUp) await pruneBackups(backupRoot); else await fsp.rm(backup, { recursive: true, force: true });
   return { files: result, manifest: written, backup: backedUp ? backup : "" };
@@ -304,44 +336,61 @@ class SyncState {
 }
 
 /**
- * The whole sync for the desktop shell. `check()` looks and plans; `run(choice)` applies, where choice is null for a
- * clean sync, "local"/"remote" to decide conflicts, or "force-local"/"force-remote" to make one side a copy of the
- * other.
+ * The whole sync for the desktop shell. Two ways to reach Drive: "google" (the app signs in to Google and uses the
+ * Drive API; `google` is a factory for that store) or "folder" (a folder Google Drive for Desktop uploads).
+ * `check()` looks and plans; `run(choice)` applies, where choice is null for a clean sync, "local"/"remote" to decide
+ * conflicts, or "force-local"/"force-remote" to make one side a copy of the other.
  */
 class DriveSync {
-  constructor({ dataDir, stateFile, backupRoot, computer = os.hostname() }) {
+  constructor({ dataDir, stateFile, backupRoot, computer = os.hostname(), google = null }) {
     this.dataDir = dataDir;
     this.state = new SyncState(stateFile).load();
     this.backupRoot = backupRoot;
     this.computer = computer;
+    this.google = google;
+    // Saved before there was a choice of way: a folder.
+    if (!this.state.data.mode && this.state.data.folder) this.state.data.mode = "folder";
   }
 
-  get folder() { return this.state.data.folder ? syncFolderFor(this.state.data.folder) : ""; }
+  get mode() { return this.state.data.mode || ""; }
+  get folder() { return this.mode === "folder" && this.state.data.folder ? syncFolderFor(this.state.data.folder) : ""; }
 
-  setFolder(chosen) {
-    const resolved = syncFolderFor(chosen);
-    checkFolders(this.dataDir, resolved);
-    if (path.resolve(chosen) !== path.resolve(this.state.data.folder || "")) {
-      this.state.data.folder = chosen;
-      this.state.data.base = null; // a different folder: nothing is agreed yet
+  /** Switches where copies are kept. A different place starts with nothing agreed, so its first sync compares all. */
+  use(mode, chosen = "") {
+    if (mode === "folder") checkFolders(this.dataDir, syncFolderFor(chosen));
+    else if (mode !== "google") throw Error("Unknown sync mode.");
+    const place = mode === "folder" ? path.resolve(chosen) : "google";
+    const current = this.mode === "folder" ? path.resolve(this.state.data.folder || "") : this.mode;
+    if (place !== current) {
+      this.state.data.mode = mode;
+      this.state.data.folder = mode === "folder" ? chosen : "";
+      this.state.data.base = null;
       this.state.data.lastSync = null;
       this.state.save();
     }
-    return resolved;
+  }
+  setFolder(chosen) { this.use("folder", chosen); return syncFolderFor(chosen); }
+
+  store() {
+    if (this.mode === "google") {
+      if (!this.google) throw new SyncError("no-google", "Google sign-in isn't set up.");
+      return this.google();
+    }
+    if (this.mode !== "folder") throw new SyncError("no-folder", "Choose where to sync first.");
+    if (!fs.existsSync(this.state.data.folder)) throw new SyncError("missing-folder", `The Google Drive folder ${this.state.data.folder} isn't there. Is Google Drive for Desktop running? Or pick the folder again.`);
+    checkFolders(this.dataDir, this.folder);
+    return new FolderStore(this.folder);
   }
 
   async look(force = null) {
-    const remoteDir = this.folder;
-    if (!remoteDir) throw new SyncError("no-folder", "Pick a folder in your Google Drive first.");
-    if (!fs.existsSync(this.state.data.folder)) throw new SyncError("missing-folder", `The Google Drive folder ${this.state.data.folder} isn't there. Is Google Drive for Desktop running? Or pick the folder again.`);
-    checkFolders(this.dataDir, remoteDir);
+    const store = this.store();
     const scanned = await scanLocal(this.dataDir, this.state.data.cache);
     this.state.data.cache = scanned.cache;
-    const manifest = await readManifest(remoteDir);
+    const manifest = await store.readManifest();
     const remote = manifest ? manifest.files : {};
     const base = this.state.data.base?.files || {};
     const plan = planSync(scanned.files, remote, base, !!force || this.diverged(manifest));
-    return { remoteDir, scanned, manifest, remote, base, plan };
+    return { store, scanned, manifest, remote, base, plan };
   }
 
   /**
@@ -358,10 +407,9 @@ class DriveSync {
 
   /** What Sync now would do, for the window: counts, times and whether it needs a decision. */
   async check() {
-    const { remoteDir, scanned, manifest, plan } = await this.look();
+    const { scanned, manifest, plan } = await this.look();
     const deletes = Math.max(items(plan.deleteLocal), items(plan.deleteRemote));
     return {
-      folder: remoteDir,
       counts: counts(plan),
       conflicts: [...new Set(plan.conflicts.map(keyName))].slice(0, 8),
       // Never synced, and both sides already hold different files: a first sync that needs a choice.
@@ -377,13 +425,13 @@ class DriveSync {
 
   async run(choice = null) {
     const force = choice === "force-local" ? "local" : choice === "force-remote" ? "remote" : null;
-    const { remoteDir, scanned, manifest, remote, plan } = await this.look(force);
+    const { store, scanned, manifest, remote, plan } = await this.look(force);
     const winner = force || choice;
     if (plan.conflicts.length && winner !== "local" && winner !== "remote") throw new SyncError("conflict", "Some files changed on both sides. Choose which copy to keep.");
     const resolved = resolvePlan(plan, scanned.files, remote, winner);
     // Drive files a conflict overwrites are copied to the backup too (Drive's own version history also has them).
     if (winner === "local") resolved.backupRemote = plan.conflicts.filter(rel => remote[rel]);
-    const done = await applySync({ dataDir: this.dataDir, remoteDir, plan: resolved, manifest, backupRoot: this.backupRoot, computer: this.computer });
+    const done = await applySync({ dataDir: this.dataDir, store, plan: resolved, manifest, backupRoot: this.backupRoot, computer: this.computer });
     this.state.data.base = { snapshot: done.manifest?.snapshot || null, files: done.files };
     this.state.data.lastSync = new Date().toISOString();
     this.state.save();
@@ -391,4 +439,4 @@ class DriveSync {
   }
 }
 
-module.exports = { DriveSync, SyncError, scanLocal, planSync, resolvePlan, applySync, readManifest, syncFolderFor, findMyDrive, keyName, lockFor, MANIFEST, SUBFOLDER };
+module.exports = { DriveSync, SyncError, FolderStore, scanLocal, planSync, resolvePlan, applySync, readManifest, parseManifest, syncFolderFor, findMyDrive, keyName, lockFor, hashBytes, MANIFEST, SUBFOLDER, FORMAT };
