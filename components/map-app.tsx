@@ -290,14 +290,11 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
   },[selectionScope]);
   const [effectLabel,setEffectLabel]=useState(""),[effectPersistent,setEffectPersistent]=useState(false),[effectHidden,setEffectHidden]=useState(false),[effectWidth,setEffectWidth]=useState(1);
   const [effectTemplate,setEffectTemplate]=useState<EffectPreset|null>(null);
-  const [view, setView] = useState<View>({
-      x: 0,
-      y: 0,
-      scale: 1,
-      width: 800,
-      height: 600,
-    }),
-    [measure, setMeasure] = useState(""),
+  // The board's pan and zoom, kept for the export dialog's "what you see" region. A ref, not state: the board reports
+  // every frame of a pan or zoom, and state would re-render this whole editor each time.
+  const view = useRef<View>({ x: 0, y: 0, scale: 1, width: 800, height: 600 });
+  const rememberView = useCallback((next: View) => { view.current = next; }, []);
+  const [measure, setMeasure] = useState(""),
     [measurementPoints,setMeasurementPoints]=useState<Point[]>([]),
     [imageVersion, setImageVersion] = useState(0),
     [imageError, setImageError] = useState("");
@@ -2326,7 +2323,7 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
             effectColor={effectColor}
             effectTemplate={effectTemplate}
             effectLabel={effectLabel} effectPersistent={effectPersistent} effectHidden={effectHidden} effectWidth={effectWidth}
-            onView={setView}
+            onView={rememberView}
             onMeasure={setMeasure}
           />
           {sheetPanel&&!player&&scene&&sheetPanel.sceneId===scene.id&&sheetOfToken(sheetPanel.tokenId)&&<TokenSheetRolls character={sheetOfToken(sheetPanel.tokenId)!.name} groups={sheetOfToken(sheetPanel.tokenId)!.groups} tokenId={sheetPanel.tokenId} sceneId={scene.id} campaignId={campaignId} at={sheetPanel} onClose={()=>setSheetPanel(null)} hp={(()=>{const info=sheetOfToken(sheetPanel.tokenId)!;return info.sheet&&!mapMemberRef()?{sheet:info.sheet,status:sheetHp.statuses[info.entryId],onSwitch:(on:boolean)=>{sheetHp.setWriteBack(info.entryId,on).catch(e=>setNotice(e instanceof Error?e.message:"Could not change write-back."));},onSignIn:()=>{void sheetHp.signIn(info.entryId);},onUseSheet:()=>sheetHp.useSheetValue(info.entryId),onWriteOurs:()=>sheetHp.writeOurs(info.entryId)}:undefined;})()}/>}
@@ -2433,7 +2430,7 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
           scene={scene}
           workspace={workspace}
           images={images.current}
-          view={view}
+          view={view.current}
           close={() => setDialog(null)}
           discord={settings.discordConfigured}
         />

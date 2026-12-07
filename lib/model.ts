@@ -649,6 +649,8 @@ const stableJson = (value: unknown) => JSON.stringify(value, (_key, v) => v && t
  */
 export function isStarterScene(scene: Scene) {
   if (scene.name !== STARTER_SCENE_NAME || scene.containerId) return false;
+  // Quick answers first: this runs on every render of the Maptable editor, and the full check below parses the scene.
+  if (scene.mapId || scene.drawing || scene.tokens?.length || scene.effects?.length || scene.fog?.strokes?.length || scene.pointsOfInterest?.length || scene.measurements?.length) return false;
   const fresh = sceneSchema.safeParse({ ...newScene(STARTER_SCENE_NAME), id: scene.id }), mine = sceneSchema.safeParse(scene);
   return fresh.success && mine.success && stableJson(fresh.data) === stableJson(mine.data);
 }

@@ -9,6 +9,12 @@
  *
  * Environment overrides: GMOS_DATA_DIR (data folder), GMOS_OWNER_NAME (your name in the app), GMOS_NODE (which
  * node to run the server with; default "node" on PATH, Node 22).
+ *
+ * Start-up, fastest first (docs/GAME_MASTER_OS.md, "Start-up"): the server is started before Electron is ready and
+ * the window shows a splash at once; the page loads as soon as the server's port answers. The server keeps the same
+ * port between runs (userData/port), so the window's caches (scripts already compiled, files already downloaded) and
+ * its saved settings carry over to the next start. The server's own compiled code is cached too (NODE_COMPILE_CACHE).
+ * Each start writes its timings to the server log.
  */
 const { app, BrowserWindow, Menu, dialog, screen, shell } = require("electron");
 const { spawn } = require("node:child_process");
@@ -17,16 +23,24 @@ const net = require("node:net");
 const path = require("node:path");
 
 const repo = path.resolve(__dirname, "..");
+/** The port tried first on a computer that has never run the app. Any free port is used when it is taken. */
+const DEFAULT_PORT = 38517;
 let server = null;
 let origin = "";
+let port = 0;
 let quitting = false;
 let ready = false;
 let spawnError = null;
-
-if (!app.requestSingleInstanceLock()) app.quit();
+let log = null;
 
 const dataDir = () => process.env.GMOS_DATA_DIR || path.join(app.getPath("userData"), "data");
 const logFile = () => path.join(app.getPath("userData"), "logs", "server.log");
+const portFile = () => path.join(app.getPath("userData"), "port");
+
+// Start-up timings since the process started, written to the server log once the first page has loaded.
+const timings = [];
+const mark = name => timings.push(`${name} ${Math.round(process.uptime() * 1000)}ms`);
+mark("main script");
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -34,28 +48,48 @@ function freePort() {
     probe.unref();
     probe.on("error", reject);
     probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
+      const { port: free } = probe.address();
+      probe.close(() => resolve(free));
     });
   });
 }
+function portIsFree(candidate) {
+  return new Promise(resolve => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.once("error", () => resolve(false));
+    probe.listen(candidate, "127.0.0.1", () => probe.close(() => resolve(true)));
+  });
+}
+/** The port used last time (or the default), so the address stays the same between runs; any free port otherwise. */
+async function choosePort() {
+  let saved = 0;
+  try { saved = Number(fs.readFileSync(portFile(), "utf8").trim()); } catch { /* first run */ }
+  const preferred = Number.isInteger(saved) && saved >= 1024 && saved <= 65535 ? saved : DEFAULT_PORT;
+  const chosen = await portIsFree(preferred) ? preferred : await freePort();
+  if (chosen !== saved) try { fs.writeFileSync(portFile(), String(chosen)); } catch { /* not important */ }
+  return chosen;
+}
 
-async function waitForServer(url, child, ms = 90_000) {
+const listening = () => new Promise(resolve => {
+  const socket = net.connect(port, "127.0.0.1");
+  socket.once("connect", () => { socket.destroy(); resolve(true); });
+  socket.once("error", () => resolve(false));
+});
+async function waitForServer(child, ms = 90_000) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     if (spawnError) throw Error(`Could not run node (${spawnError.message}). Install Node.js 22, or set GMOS_NODE to its path.`);
     if (child.exitCode !== null) throw Error(`The app server stopped (exit code ${child.exitCode}). See ${logFile()}.`);
-    try {
-      const response = await fetch(url, { redirect: "manual" });
-      if (response.status < 500) return;
-    } catch { /* not listening yet */ }
-    await new Promise(r => setTimeout(r, 300));
+    // Next.js holds requests that arrive while it finishes starting, so an open port is enough to load the page.
+    if (await listening()) return;
+    await new Promise(r => setTimeout(r, 25));
   }
   throw Error(`The app server did not start within ${ms / 1000} seconds. See ${logFile()}.`);
 }
 
 /** How to run the server: the copy bundled in the .exe, or (from a checkout) this repository's own build. */
-function serverCommand(port) {
+function serverCommand() {
   const bundled = app.isPackaged ? path.join(process.resourcesPath, "app-server") : path.join(__dirname, "app-server");
   if (app.isPackaged || process.env.GMOS_USE_BUNDLED === "1") {
     if (!fs.existsSync(path.join(bundled, "server.js"))) throw Error(`The bundled server is missing from ${bundled}.`);
@@ -69,19 +103,24 @@ function serverCommand(port) {
 }
 
 async function startServer() {
-  const port = await freePort();
+  port = await choosePort();
   // The server listens on 127.0.0.1 only. Pages use http://localhost:<port>, the origin Next.js gives requests, so
   // the app's same-origin checks match (the browser reaches 127.0.0.1 for "localhost").
   origin = `http://localhost:${port}`;
-  const probe = `http://127.0.0.1:${port}/`;
-  const run = serverCommand(port);
+  const run = serverCommand();
   fs.mkdirSync(dataDir(), { recursive: true });
   fs.mkdirSync(path.dirname(logFile()), { recursive: true });
-  const log = fs.createWriteStream(logFile(), { flags: "a" });
+  log = fs.createWriteStream(logFile(), { flags: "a" });
   log.write(`\n--- ${new Date().toISOString()} starting on ${origin} (127.0.0.1), data in ${dataDir()}\n`);
 
-  const env = { ...process.env, ...run.env, NODE_ENV: "production", GMOS_LOCAL_MODE: "1", GMOS_DATA_DIR: dataDir(), GMOS_ORIGIN: origin };
+  const env = {
+    ...process.env, ...run.env, NODE_ENV: "production", GMOS_LOCAL_MODE: "1", GMOS_DATA_DIR: dataDir(), GMOS_ORIGIN: origin,
+    // Node.js keeps the server's compiled code here, so later starts skip compiling it again.
+    NODE_COMPILE_CACHE: path.join(app.getPath("userData"), "compile-cache"),
+    NEXT_TELEMETRY_DISABLED: "1",
+  };
   server = spawn(run.command, run.args, { cwd: run.cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  mark("server started");
   server.stdout.pipe(log);
   server.stderr.pipe(log);
   server.on("error", error => { spawnError = error; log.write(`Could not start node: ${error.message}\n`); });
@@ -89,8 +128,17 @@ async function startServer() {
     log.write(`--- server exited with ${code}\n`);
     if (ready && !quitting) dialog.showErrorBox("Game Master OS stopped", `The app server stopped unexpectedly. See ${logFile()}.`);
   });
-  await waitForServer(probe, server);
+  await waitForServer(server);
+  mark("server listening");
   ready = true;
+}
+
+/** Loads the other main pages once in the background, so the first visit to each doesn't wait for the server to load its code. */
+async function warmUp() {
+  for (const page of ["/maptable", "/encyclopedia", "/campaigns", "/forum", "/guide"]) {
+    if (quitting) return;
+    try { await (await fetch(`http://127.0.0.1:${port}${page}`, { redirect: "manual" })).arrayBuffer(); } catch { /* only a head start */ }
+  }
 }
 
 const isOurs = url => { try { return new URL(url).origin === origin; } catch { return false; } };
@@ -132,7 +180,8 @@ function createWindow(url = origin + "/") {
   const win = new BrowserWindow({
     ...bounds, minWidth: Math.min(900, area.width), minHeight: Math.min(600, area.height),
     title: "Game Master OS", backgroundColor: "#111111", show: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    // bypassHeatCheck: Chromium keeps the compiled scripts from the first visit, not only after several.
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, v8CacheOptions: "bypassHeatCheck" },
   });
   if (saved ? saved.maximized : true) win.maximize();
   win.show();
@@ -172,29 +221,45 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-app.on("second-instance", () => {
-  const [win] = BrowserWindow.getAllWindows();
-  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
-});
-app.on("before-quit", () => { quitting = true; server?.kill(); });
-app.on("window-all-closed", () => app.quit());
-
 // Shown at once while the server starts, so a double-click always shows something.
 const SPLASH = "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><title>Game Master OS</title>
 <body style="margin:0;height:100vh;display:grid;place-items:center;background:#181c1b;color:#ecf0ee;font:16px system-ui,sans-serif">
 <div style="text-align:center"><div style="font:700 40px Georgia,serif">Game Master OS</div><p style="color:#a0afaa">Starting…</p></div></body>`);
 
-app.whenReady().then(async () => {
-  buildMenu();
-  const first = createWindow(SPLASH);
-  try {
-    await startServer();
-    if (!first.isDestroyed()) first.loadURL(origin + "/");
-    else createWindow();
-  } catch (error) {
-    dialog.showErrorBox("Game Master OS could not start", error instanceof Error ? error.message : String(error));
-    quitting = true;
-    server?.kill();
-    app.quit();
-  }
-});
+function fail(error) {
+  dialog.showErrorBox("Game Master OS could not start", error instanceof Error ? error.message : String(error));
+  quitting = true;
+  server?.kill();
+  app.quit();
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", () => {
+    const [win] = BrowserWindow.getAllWindows();
+    if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+  });
+  app.on("before-quit", () => { quitting = true; server?.kill(); });
+  app.on("window-all-closed", () => app.quit());
+
+  // The server starts now, while Electron is still getting ready, not after the window is up.
+  const serverUp = startServer();
+  serverUp.catch(() => { /* reported below, once a dialog can show */ });
+  app.whenReady().then(async () => {
+    mark("electron ready");
+    buildMenu();
+    const first = createWindow(SPLASH);
+    mark("window shown");
+    try { await serverUp; } catch (error) { fail(error); return; }
+    const win = first.isDestroyed() ? createWindow() : first;
+    const loaded = () => {
+      if (!win.webContents.getURL().startsWith(origin)) return; // the splash
+      win.webContents.off("did-finish-load", loaded);
+      mark("page loaded");
+      log?.write(`--- start-up: ${timings.join(", ")}\n`);
+      void warmUp();
+    };
+    win.webContents.on("did-finish-load", loaded);
+    if (win === first) win.loadURL(origin + "/");
+  });
+}

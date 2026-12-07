@@ -11,18 +11,23 @@ endpoints for scenes and tokens, and the Unreal Engine 3D map viewer as the firs
 
 ## Get the .exe (Windows)
 
-Every push to `claude/game-master-os` builds a portable `GameMasterOS-<version>.exe` on GitHub
-(`.github/workflows/desktop.yml`; or run it by hand from Actions › Game Master OS › Run workflow). Open the run under
-**Actions › Game Master OS** and download, at the bottom, either:
+Every push to `claude/game-master-os` builds Game Master OS on GitHub (`.github/workflows/desktop.yml`; or run it by
+hand from Actions › Game Master OS › Run workflow). Open the run under **Actions › Game Master OS** and download, at
+the bottom, either:
 
-- **GameMasterOS-folder** (recommended): unzip it once anywhere and run `Game Master OS.exe` inside. It opens in a few
-  seconds.
-- **GameMasterOS-exe**: a single `GameMasterOS-<version>.exe`. It unpacks itself (about 350 MB) into a temporary folder
-  every time it starts, so it shows a splash and takes a while to open.
+- **GameMasterOS-Setup** (recommended): `GameMasterOS-Setup-<version>.exe`. Run it once. It installs for your Windows
+  user only (no administrator needed) into `%LOCALAPPDATA%\Programs\Game Master OS`, adds Start menu and desktop
+  shortcuts and opens the app. Running a newer setup updates it in place; uninstalling (Settings › Apps) keeps your data.
+- **GameMasterOS-folder**: unzip it once and run `Game Master OS.exe` inside. Unzip it outside OneDrive, Dropbox and
+  similar folders (for example `C:\Games`): a synced folder checks each of the app's thousands of files as it opens
+  them, which makes every start slow.
 
-There is no installer and nothing to install first: the app server and Node.js are inside. Windows SmartScreen may warn
-that the app is unrecognised because it isn't code-signed; choose **More info › Run anyway**. Your data is kept in
-`%APPDATA%\Game Master OS\data`, not beside the .exe, so a newer .exe opens the same campaigns.
+The single-file portable .exe is no longer built by default (`npm run portable` in `desktop/` still makes one): it
+unpacked itself (about 350 MB) on every start, so it always opened slowly.
+
+Windows SmartScreen may warn that the app is unrecognised because it isn't code-signed; choose **More info › Run
+anyway**. Your data is kept in `%APPDATA%\Game Master OS\data`, not beside the app, so a newer build opens the same
+campaigns.
 
 To build it yourself on Windows (PowerShell):
 
@@ -32,10 +37,10 @@ $env:GMOS_STANDALONE = "1"; npm run build; Remove-Item Env:GMOS_STANDALONE
 node desktop/scripts/prepare-server.mjs
 cd desktop
 npm install
-npm run exe
+npm run exe      # the installer; npm run folder makes only the folder version
 ```
 
-The .exe is written to `desktop/dist/`.
+Both are written to `desktop/dist/` (the folder version in `desktop/dist/win-unpacked`).
 
 ## Run it from a checkout (Windows, macOS or Linux)
 
@@ -65,7 +70,7 @@ other way round).
 
 ## How it works
 
-- `desktop/main.cjs` (Electron) picks a free port, starts the server on `127.0.0.1` (in the .exe, the bundled Next.js standalone server in `resources/app-server`, run by Electron's own Node.js; from a checkout, `next start`) with `GMOS_LOCAL_MODE=1`,
+- `desktop/main.cjs` (Electron) picks a port (the same one as last time when it is free, see Start-up and speed), starts the server on `127.0.0.1` (in the .exe, the bundled Next.js standalone server in `resources/app-server`, run by Electron's own Node.js; from a checkout, `next start`) with `GMOS_LOCAL_MODE=1`,
   `GMOS_DATA_DIR` and `GMOS_ORIGIN=http://localhost:<port>`, waits for it, and opens the window. Pages from the app
   stay in the app; other links open in your browser. Electron is a dependency of `desktop/` only, so the website's
   install and build don't include it.
@@ -80,6 +85,34 @@ other way round).
   upload forms (in place of S3 POST policies): exact key, type and size, five minutes, signed with a random key kept
   in `<data>/local-secret`. It answers 404 outside local mode.
 - `lib/transfer-client.ts` and the MCP scripts accept an `http://` download link only from the same local origin.
+
+## Start-up and speed
+
+What makes it open fast (`desktop/main.cjs`):
+
+- The window shows a "Starting…" splash at once, and the server is started before Electron has finished getting
+  ready rather than after. The page loads as soon as the server's port answers (checked every 25 ms); Next.js holds
+  requests that arrive while it finishes starting.
+- The server keeps the same port between runs (38517 the first time, else any free port, remembered in
+  `%APPDATA%\Game Master OS\port`). The window's caches are kept per address, so with a new port on every start the
+  window downloaded and compiled all of the app's scripts again each time and forgot settings kept in the browser. The
+  window also keeps compiled scripts from their first run (`v8CacheOptions: "bypassHeatCheck"`).
+- The server's own compiled code is cached in `%APPDATA%\Game Master OS\compile-cache` (`NODE_COMPILE_CACHE`).
+- Once the first page is up, the main pages (Maptable, Wiki, Campaigns, Forum, Guide) are loaded once in the background
+  so the first visit to each doesn't wait for the server to load their code.
+- Each start writes its timings to the server log (**File › Open server log**), for example
+  `--- start-up: main script 30ms, server started 40ms, electron ready 90ms, window shown 115ms, server listening 330ms, page loaded 700ms`.
+
+A fixed port is easier for a web page in another browser to guess than a new one each time, so in local mode the
+server (`proxy.ts`, `lib/local-guard.ts`) answers only requests addressed to `localhost` or `127.0.0.1` at its own
+port (a page that points its own domain at this computer, "DNS rebinding", is refused), and refuses requests from
+other pages unless they carry an `Authorization` header, which the bridges (Foundry, Roll20) send with their key.
+
+Maptable while playing: the board redraws on every frame of a pan, zoom or drag. It no longer re-renders the whole
+editor around it on each frame (the export dialog reads the board's view from a ref), skips grid lines and tokens that
+are off screen (`area` in `renderScene`; exports still draw everything), keeps the canvas's backing store between
+frames, works out the fog layer's cache key once per change instead of every frame, and reuses one canvas while fog
+is painted instead of making a map-sized one on every pointer move.
 
 ## What doesn't work offline yet
 

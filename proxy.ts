@@ -1,7 +1,11 @@
 import {NextResponse,type NextRequest} from "next/server";
 import {createServerClient} from "@supabase/ssr";
 import {supabaseUrl,supabaseKey,rememberCookie,sessionCookieOptions} from "./lib/supabase-config";
+import {localRequestRefusal} from "./lib/local-guard";
 export async function proxy(request:NextRequest) {
+  // Game Master OS only (lib/local-guard.ts): other pages and other host names can't use the local server.
+  const refused=localRequestRefusal({method:request.method,host:request.headers.get("host"),origin:request.headers.get("origin"),authorization:request.headers.get("authorization")});
+  if(refused)return new NextResponse(refused,{status:403,headers:{"Cache-Control":"no-store"}});
   let response=NextResponse.next({request});
   response.headers.set("Cache-Control","private, no-store");
   if(!request.cookies.getAll().some(c=>c.name.startsWith("sb-")))return response;

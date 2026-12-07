@@ -451,9 +451,12 @@ export default function Board(p: Props) {
     const c = canvas.current;
     if (!c) return;
     const dpr = Math.min(devicePixelRatio || 1, 2) * uiZoom();
-    c.width = Math.round(view.width * dpr);
-    c.height = Math.round(view.height * dpr);
+    const width = Math.round(view.width * dpr), height = Math.round(view.height * dpr);
     const ctx = c.getContext("2d")!;
+    // Setting the size clears the canvas and its settings but also makes a new backing store, which costs a frame's
+    // worth of time on every move of a pan or drag. Same size: reset() clears it the same way and keeps the store.
+    if (c.width !== width || c.height !== height || typeof ctx.reset !== "function") { c.width = width; c.height = height; }
+    else ctx.reset();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, view.width, view.height);
     ctx.translate(view.x, view.y);
@@ -501,6 +504,8 @@ export default function Board(p: Props) {
       markerScale: Math.max(1,1/view.scale),
       selected: scopedSelected,
       draft,
+      // What is on screen, in map units: grid lines and tokens outside it aren't drawn.
+      area: { x: -view.x / view.scale, y: -view.y / view.scale, width: view.width / view.scale, height: view.height / view.scale },
       underTokens: ruler ? c => drawRulerCells(c, ruler, p.scene.grid) : undefined,
     });
     if (rulerInput && ruler) drawRulerPath(ctx, rulerInput, ruler);
