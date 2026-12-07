@@ -68,6 +68,38 @@ Optional settings, as environment variables before `npm start`:
 To move a campaign from the website, use **Download a backup** there and import the ZIP in Game Master OS (and the
 other way round).
 
+## Sync with Google Drive
+
+Game Master OS can copy its data to a folder in your Google Drive and bring back changes made on another computer.
+It never runs on its own: open **Google Drive › Sync now…** (Ctrl+Shift+S) and click **Sync now**. It needs
+[Google Drive for Desktop](https://www.google.com/drive/download/), which shows your Drive as a folder on the computer
+(usually `G:\My Drive`) and does the uploading; the app itself never signs in to Google. The website doesn't have it.
+
+- The first time, pick a folder in your Drive. If it already holds other files (for example My Drive itself), a
+  `Game Master OS sync` folder is made inside it. The choice is kept in `%APPDATA%\Game Master OS\drive-sync.json`.
+- The Drive folder holds `data/` (the same `objects/` and `meta/` files as the app's data folder) and `gmos-sync.json`,
+  which lists every file with its size and SHA-256, the computer that saved it, when, and the earlier syncs it builds on.
+  It is written last, after the files.
+- Each sync compares, file by file, this computer's copy, Drive's copy and the copy both had at this computer's last
+  sync. Changed only here: uploaded. Changed only on Drive: downloaded. Changed on both: a conflict, and the window
+  asks which side's copies win, showing when each side last changed and on which computer. Changes on one side only
+  still sync either way. More than ten deletions on one side, a first sync where both sides already differ, and a Drive
+  copy that doesn't include this computer's last sync (another computer synced before Drive caught up, or the folder
+  was emptied) also ask first, so an empty Drive folder never wipes the data here.
+- Before a file here is replaced or deleted, it is copied to `%APPDATA%\Game Master OS\sync-backups\<date and time>`
+  (the last ten syncs that replaced something are kept; **Google Drive › Open sync backups**). Drive keeps versions and
+  a trash of its own for files replaced there.
+- Downloads are checked against the manifest before anything changes: if Google Drive hasn't finished bringing the
+  newest files to this computer, the sync stops and says to wait. Each downloaded file is put in place under the same
+  lock file the server uses for that key, and open pages reload afterwards (a save from an old page would be refused
+  by its revision check anyway).
+- **More options** has **Make Google Drive match this computer** and **Make this computer match Google Drive**.
+- Sync one computer at a time and let Google Drive finish uploading before syncing on another. Settings the window
+  keeps in its own browser storage (not campaign data) stay on each computer.
+
+Code: `desktop/drive-sync.cjs` (no Electron; tests in `tests/drive-sync.test.mjs`), the window in `desktop/sync-window/`,
+and the menu and `sync:` handlers in `desktop/main.cjs` (only the sync window may call them).
+
 ## How it works
 
 - `desktop/main.cjs` (Electron) picks a port (the same one as last time when it is free, see Start-up and speed), starts the server on `127.0.0.1` (in the .exe, the bundled Next.js standalone server in `resources/app-server`, run by Electron's own Node.js; from a checkout, `next start`) with `GMOS_LOCAL_MODE=1`,

@@ -20,7 +20,7 @@
     "appId": "com.dreamsgon.gamemasteros",
     "productName": "Game Master OS",
     "directories": { "output": "dist" },
-    "files": ["main.cjs", "package.json"],
+    "files": ["main.cjs", "drive-sync.cjs", "sync-window/**", "package.json"],
     "afterPack": "scripts/after-pack.cjs",
     "publish": null,
     "win": { "target": ["nsis"] },

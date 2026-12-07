@@ -16,11 +16,12 @@
  * its saved settings carry over to the next start. The server's own compiled code is cached too (NODE_COMPILE_CACHE).
  * Each start writes its timings to the server log.
  */
-const { app, BrowserWindow, Menu, dialog, screen, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
+const { DriveSync, findMyDrive } = require("./drive-sync.cjs");
 
 const repo = path.resolve(__dirname, "..");
 /** The port tried first on a computer that has never run the app. Any free port is used when it is taken. */
@@ -199,6 +200,86 @@ function createWindow(url = origin + "/") {
   return win;
 }
 
+// Google Drive sync (desktop/drive-sync.cjs): only when the person clicks Sync now, never on its own.
+let driveSync = null;
+let syncWindow = null;
+let syncing = false;
+const sync = () => driveSync ??= new DriveSync({
+  dataDir: dataDir(),
+  stateFile: path.join(app.getPath("userData"), "drive-sync.json"),
+  backupRoot: path.join(app.getPath("userData"), "sync-backups"),
+});
+
+function openSyncWindow() {
+  if (syncWindow && !syncWindow.isDestroyed()) { syncWindow.show(); syncWindow.focus(); return; }
+  const parent = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+  syncWindow = new BrowserWindow({
+    width: 560, height: 700, minWidth: 440, minHeight: 480, parent, title: "Sync with Google Drive", backgroundColor: "#181c1b",
+    autoHideMenuBar: true, show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, "sync-window", "preload.cjs") },
+  });
+  syncWindow.setMenu(null);
+  syncWindow.once("ready-to-show", () => syncWindow.show());
+  syncWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  syncWindow.webContents.on("will-navigate", event => event.preventDefault());
+  syncWindow.on("closed", () => { syncWindow = null; });
+  syncWindow.loadFile(path.join(__dirname, "sync-window", "index.html"));
+}
+
+/** Only the sync window may call the sync handlers. */
+function fromSyncWindow(event) {
+  if (!syncWindow || syncWindow.isDestroyed() || event.sender !== syncWindow.webContents) throw Error("Not allowed.");
+}
+
+async function chooseSyncFolder() {
+  const current = sync().state.data.folder;
+  const result = await dialog.showOpenDialog(syncWindow && !syncWindow.isDestroyed() ? syncWindow : undefined, {
+    title: "Choose a folder in your Google Drive", buttonLabel: "Use this folder",
+    defaultPath: current || findMyDrive() || app.getPath("home"), properties: ["openDirectory", "createDirectory"],
+  });
+  if (result.canceled || !result.filePaths[0]) return false;
+  sync().setFolder(result.filePaths[0]);
+  return true;
+}
+
+function registerSyncHandlers() {
+  ipcMain.handle("sync:status", event => {
+    fromSyncWindow(event);
+    return { folder: sync().folder, suggestion: sync().folder ? "" : findMyDrive() };
+  });
+  ipcMain.handle("sync:choose", event => { fromSyncWindow(event); return chooseSyncFolder(); });
+  ipcMain.handle("sync:check", event => { fromSyncWindow(event); return sync().check(); });
+  ipcMain.handle("sync:run", async (event, choice) => {
+    fromSyncWindow(event);
+    if (![null, "local", "remote", "force-local", "force-remote"].includes(choice)) throw Error("Unknown choice.");
+    if (syncing) throw Error("A sync is already running.");
+    syncing = true;
+    try {
+      const result = await sync().run(choice);
+      log?.write(`--- ${new Date().toISOString()} Google Drive sync: ${result.counts.upload} up, ${result.counts.download} down${result.backup ? `, backup in ${result.backup}` : ""}\n`);
+      // Pages showing data that just changed under them reload (a stale save would be refused by its revision check anyway).
+      if (result.counts.download) for (const win of BrowserWindow.getAllWindows()) if (win !== syncWindow && isOurs(win.webContents.getURL())) win.webContents.reload();
+      return result;
+    } catch (error) {
+      log?.write(`--- ${new Date().toISOString()} Google Drive sync failed: ${error.message}\n`);
+      throw error;
+    } finally { syncing = false; }
+  });
+  ipcMain.handle("sync:open", (event, what) => {
+    fromSyncWindow(event);
+    const backups = path.join(app.getPath("userData"), "sync-backups");
+    if (what === "install") return shell.openExternal("https://www.google.com/drive/download/");
+    if (what === "folder" && sync().folder) return shell.openPath(fs.existsSync(sync().folder) ? sync().folder : sync().state.data.folder);
+    if (what === "backups") { fs.mkdirSync(backups, { recursive: true }); return shell.openPath(backups); }
+    // A backup folder named by a sync result; only ones inside the backups folder.
+    if (typeof what === "string" && what.startsWith("backup:")) {
+      const target = path.resolve(what.slice(7));
+      if (target.startsWith(path.resolve(backups) + path.sep)) return shell.openPath(target);
+    }
+    return "";
+  });
+}
+
 function buildMenu() {
   const template = [
     {
@@ -212,6 +293,14 @@ function buildMenu() {
       ],
     },
     { role: "editMenu" },
+    {
+      label: "Google Drive",
+      submenu: [
+        { label: "Sync now…", accelerator: "CmdOrCtrl+Shift+S", click: () => openSyncWindow() },
+        { type: "separator" },
+        { label: "Open sync backups", click: () => { const dir = path.join(app.getPath("userData"), "sync-backups"); fs.mkdirSync(dir, { recursive: true }); shell.openPath(dir); } },
+      ],
+    },
     {
       label: "View",
       submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }],
@@ -247,6 +336,7 @@ else {
   serverUp.catch(() => { /* reported below, once a dialog can show */ });
   app.whenReady().then(async () => {
     mark("electron ready");
+    registerSyncHandlers();
     buildMenu();
     const first = createWindow(SPLASH);
     mark("window shown");
