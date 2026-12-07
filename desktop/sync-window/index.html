@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Sync with Google Drive</title>
+<style>
+  :root { color-scheme: dark; --bg: #181c1b; --panel: #222826; --line: #343c39; --text: #ecf0ee; --muted: #a0afaa; --accent: #5fb38a; --warn: #e0b25c; --bad: #e07a6c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px 24px; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  h1 { margin: 0 0 4px; font: 700 22px Georgia, serif; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 14px 0; }
+  .row { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+  .label { color: var(--muted); min-width: 110px; }
+  .value { flex: 1; text-align: right; overflow-wrap: anywhere; }
+  .folder { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+  button { font: inherit; color: var(--text); background: #2c3431; border: 1px solid #45504c; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #36403c; }
+  button:disabled { opacity: .55; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #0f1513; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #6fc59b; }
+  button.big { width: 100%; padding: 12px; font-size: 16px; margin-top: 4px; }
+  button.link { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; }
+  .buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .inline { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .note { border-left: 3px solid var(--warn); padding-left: 10px; }
+  .error { border-left: 3px solid var(--bad); padding-left: 10px; color: #f3c6bf; }
+  .ok { border-left: 3px solid var(--accent); padding-left: 10px; }
+  .pending { font-weight: 600; }
+  .field { display: block; margin-top: 8px; color: var(--muted); }
+  .field input { display: block; width: 100%; margin-top: 3px; padding: 7px 9px; border-radius: 7px; border: 1px solid #45504c; background: #151918; color: var(--text); font: 12.5px ui-monospace, Consolas, monospace; }
+  ol { margin: 6px 0; padding-left: 20px; } ol li { margin: 4px 0; color: var(--text); font-size: 12.5px; }
+  .steps { margin: 4px 0 6px; color: var(--text); }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { overflow-wrap: anywhere; font-size: 12.5px; color: var(--muted); }
+  details { margin-top: 16px; color: var(--muted); }
+  summary { cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <h1>Sync with Google Drive</h1>
+  <p class="muted small">Copies your campaigns, maps and pictures to a folder in your Google Drive, and brings back changes made on another computer. It only runs when you click Sync now.</p>
+
+  <div id="message" hidden></div>
+
+  <section id="setup" hidden>
+    <div class="card">
+      <p><strong>Sign in with Google</strong> <span class="muted small">(recommended)</span></p>
+      <p class="muted small">The app uploads to your Google Drive itself, into a "Game Master OS sync" folder in My Drive. It can only see the files it makes there, nothing else in your Drive.</p>
+      <p id="signedOut" class="small note" hidden>You're signed out of Google. Sign in to keep syncing.</p>
+      <div id="clientForm" hidden>
+        <p class="small">One-time setup: the app needs its own sign-in details from Google Cloud. It's free and takes about five minutes.</p>
+        <details class="steps">
+          <summary>How to get them</summary>
+          <ol class="small">
+            <li><button class="link" data-open="cloud">Open Google Cloud</button> and sign in with the Google account to sync to. Make a project if it asks (any name, for example "Game Master OS").</li>
+            <li><button class="link" data-open="drive-api">Turn on the Google Drive API</button> for that project (Enable).</li>
+            <li>Under <b>Google Auth Platform</b> (or <b>OAuth consent screen</b>), set it up: app name "Game Master OS", your email, audience <b>External</b>. Under <b>Audience</b>, add your Gmail address as a test user, or click <b>Publish app</b> if it lets you (then the sign-in doesn't expire after a week).</li>
+            <li>Under <b>Clients</b> (or <b>Credentials</b>), <b>Create client</b> › Application type <b>Desktop app</b> › Create.</li>
+            <li>Copy the <b>Client ID</b> and <b>Client secret</b> into the boxes below.</li>
+          </ol>
+        </details>
+        <label class="field small">Client ID<input id="clientId" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com"></label>
+        <label class="field small">Client secret<input id="clientSecret" autocomplete="off" spellcheck="false" placeholder="GOCSPX-…"></label>
+        <div class="inline"><button class="primary" id="saveClient">Save</button><button id="cancelClient" hidden>Cancel</button></div>
+      </div>
+      <div id="signInBox" hidden>
+        <div class="inline"><button class="primary" id="signIn">Sign in with Google</button></div>
+        <p id="waiting" class="small muted" hidden>Finish signing in in your browser, then come back here.</p>
+        <p class="small muted">Sign-in details: <span id="clientShown" class="folder"></span> <button class="link" id="editClient">Change</button></p>
+      </div>
+    </div>
+    <div class="card">
+      <p><strong>Or use Google Drive for Desktop</strong></p>
+      <p class="muted small">If you have Google's Drive app, the sync can go to a folder it shows on this computer (usually <span class="folder">G:\My Drive</span>) and Google's app uploads it.</p>
+      <p id="suggestion" class="small" hidden></p>
+      <div class="inline"><button id="choose">Choose Google Drive folder…</button></div>
+    </div>
+    <div class="inline"><button id="backToMain" hidden>Back</button></div>
+  </section>
+
+  <section id="main" hidden>
+    <div class="card">
+      <div class="row"><span class="label">Syncing to</span><span class="value" id="target"></span></div>
+      <div class="inline"><button id="change">Change…</button><button id="openTarget">Open</button><button id="signOut" hidden>Sign out of Google</button></div>
+    </div>
+    <div class="card">
+      <div class="row"><span class="label">This computer</span><span class="value" id="local">…</span></div>
+      <div class="row"><span class="label">Google Drive</span><span class="value" id="drive">…</span></div>
+      <div class="row"><span class="label">Last synced</span><span class="value" id="last">…</span></div>
+      <p id="pending" class="pending" hidden></p>
+    </div>
+
+    <section id="decide" class="card" hidden>
+      <p id="decideText"></p>
+      <ul id="decideList" hidden></ul>
+      <div class="buttons">
+        <button id="keepLocal"></button>
+        <button id="keepDrive"></button>
+        <button id="cancelDecide">Cancel</button>
+      </div>
+      <p class="muted small">Whatever you pick, the copies it replaces on this computer are saved in a backup folder first, and Google Drive keeps older versions of its files too.</p>
+    </section>
+
+    <button class="primary big" id="sync">Sync now</button>
+    <p class="muted small">Save what you're working on first: if changes come down from Google Drive, the app's pages reload. Sync one computer at a time (with Google Drive for Desktop, let it finish uploading before you sync on another).</p>
+
+    <details>
+      <summary>More options</summary>
+      <div class="buttons">
+        <button id="forceLocal">Make Google Drive match this computer</button>
+        <button id="forceDrive">Make this computer match Google Drive</button>
+        <button data-open="backups">Open sync backups</button>
+      </div>
+    </details>
+  </section>
+
+  <script src="window.js"></script>
+</body>
+</html>

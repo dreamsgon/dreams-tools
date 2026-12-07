@@ -1,7 +1,7 @@
 {
   "name": "game-master-os",
   "productName": "Game Master OS",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Offline desktop build of RPG Tools. See docs/GAME_MASTER_OS.md.",
   "author": "dreamsgon",
@@ -20,7 +20,7 @@
     "appId": "com.dreamsgon.gamemasteros",
     "productName": "Game Master OS",
     "directories": { "output": "dist" },
-    "files": ["main.cjs", "package.json"],
+    "files": ["main.cjs", "drive-sync.cjs", "google-drive.cjs", "sync-window/**", "package.json"],
     "afterPack": "scripts/after-pack.cjs",
     "publish": null,
     "win": { "target": ["nsis"] },

@@ -68,6 +68,55 @@ Optional settings, as environment variables before `npm start`:
 To move a campaign from the website, use **Download a backup** there and import the ZIP in Game Master OS (and the
 other way round).
 
+## Sync with Google Drive
+
+Game Master OS can copy its data to a folder in your Google Drive and bring back changes made on another computer.
+It never runs on its own: open **Google Drive › Sync now…** (Ctrl+Shift+S) and click **Sync now**. The website
+doesn't have it. There are two ways to reach Drive; the choice is kept in `%APPDATA%\Game Master OS\drive-sync.json`.
+
+**Sign in with Google** (recommended, `desktop/google-drive.cjs`). The app talks to the Drive API itself. It asks
+only for the `drive.file` permission, so it sees only the files it made. Everything goes in a `Game Master OS sync`
+folder in My Drive: `gmos-sync.json` and one file per distinct content, named by its SHA-256, so a sync uploads only
+contents Drive doesn't have and afterwards moves contents no longer used to Drive's trash. Sign-in is Google's flow
+for installed apps: the browser opens Google's page, Google sends it back to a one-time `http://127.0.0.1:<port>/`
+address the app listens on, and the code is exchanged with PKCE for a refresh token, kept encrypted for the Windows
+user (Electron `safeStorage`) in `%APPDATA%\Game Master OS\google-auth.json`. **Sign out of Google** revokes it.
+
+The OAuth client is the person's own, made once in Google Cloud (the window has the steps): a project with the
+Google Drive API turned on, the consent screen (External, with their address as a test user, or published), and an
+OAuth client of type **Desktop app**, whose ID and secret are pasted into the window. While the app is in Testing,
+Google ends its sign-ins after seven days; the window then asks to sign in again. Publishing it avoids that.
+
+**Google Drive for Desktop** (`FolderStore`). Pick a folder that Google's Drive app shows on the computer (usually
+`G:\My Drive`); if it already holds other files (for example My Drive itself), a `Game Master OS sync` folder is made
+inside it. It holds `data/` (the same `objects/` and `meta/` files as the app's data folder) and `gmos-sync.json`.
+
+Either way, `gmos-sync.json` lists every file with its size and SHA-256, the computer that saved it, when, and the
+earlier syncs it builds on. It is written last, after the files.
+
+
+- Each sync compares, file by file, this computer's copy, Drive's copy and the copy both had at this computer's last
+  sync. Changed only here: uploaded. Changed only on Drive: downloaded. Changed on both: a conflict, and the window
+  asks which side's copies win, showing when each side last changed and on which computer. Changes on one side only
+  still sync either way. More than ten deletions on one side, a first sync where both sides already differ, and a Drive
+  copy that doesn't include this computer's last sync (another computer synced before Drive caught up, or the folder
+  was emptied) also ask first, so an empty Drive folder never wipes the data here.
+- Before a file here is replaced or deleted, it is copied to `%APPDATA%\Game Master OS\sync-backups\<date and time>`
+  (the last ten syncs that replaced something are kept; **Google Drive › Open sync backups**). Drive keeps versions and
+  a trash of its own for files replaced there.
+- Downloads are checked against the manifest before anything changes: if Google Drive for Desktop hasn't finished
+  bringing the newest files to this computer (or, signed in, another computer changed Drive mid-sync), the sync stops
+  and says to try again. Each downloaded file is put in place under the same
+  lock file the server uses for that key, and open pages reload afterwards (a save from an old page would be refused
+  by its revision check anyway).
+- **More options** has **Make Google Drive match this computer** and **Make this computer match Google Drive**.
+- Sync one computer at a time and let Google Drive finish uploading before syncing on another. Settings the window
+  keeps in its own browser storage (not campaign data) stay on each computer.
+
+Code: `desktop/drive-sync.cjs` and `desktop/google-drive.cjs` (no Electron; tests in `tests/drive-sync.test.mjs` and
+`tests/drive-sync-google.test.mjs`, against a stand-in Google in `tests/fake-google-drive.mjs`), the window in `desktop/sync-window/`,
+and the menu and `sync:` handlers in `desktop/main.cjs` (only the sync window may call them).
+
 ## How it works
 
 - `desktop/main.cjs` (Electron) picks a port (the same one as last time when it is free, see Start-up and speed), starts the server on `127.0.0.1` (in the .exe, the bundled Next.js standalone server in `resources/app-server`, run by Electron's own Node.js; from a checkout, `next start`) with `GMOS_LOCAL_MODE=1`,
