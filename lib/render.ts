@@ -30,6 +30,15 @@ export type RenderOptions = {
   measure?: Point[];
   /** Drawn on the map after effects and before tokens, e.g. the squares a dragged token passes. */
   underTokens?: (ctx: CanvasRenderingContext2D) => void;
+  /** The part of the map on screen, in map units. Grid lines and tokens wholly outside it are skipped; leave it out to draw everything (exports). */
+  area?: Area | null;
+};
+export type Area = { x: number; y: number; width: number; height: number };
+/** True when a token (with its name, bars and badges, which reach past its ring) can show inside the area. */
+const tokenShows = (area: Area | null | undefined, x: number, y: number, r: number) => {
+  if (!area) return true;
+  const reach = r * 2.5 + 160;
+  return x + reach >= area.x && x - reach <= area.x + area.width && y + reach >= area.y && y - reach <= area.y + area.height;
 };
 /** The board backing follows the visible map, including coordinate gutters. */
 export function drawSceneBackdrop(ctx: CanvasRenderingContext2D, scene: Scene, crop?: MapCrop | null) {
@@ -179,7 +188,7 @@ export function drawTokenStatus(ctx: CanvasRenderingContext2D, x: number, y: num
   }
   ctx.restore();
 }
-export function drawGrid(ctx: CanvasRenderingContext2D, s: Scene) {
+export function drawGrid(ctx: CanvasRenderingContext2D, s: Scene, area?: Area | null) {
   const g = s.grid;
   if (g.type === "none") return;
   ctx.save();
@@ -188,25 +197,38 @@ export function drawGrid(ctx: CanvasRenderingContext2D, s: Scene) {
   ctx.globalAlpha = g.opacity;
   ctx.beginPath();
   const cells: Point[] = [];
+  // Only the lines and cells on screen (all of them without an area), a cell beyond each edge.
+  const left = area ? Math.max(0, area.x - g.size) : 0, right = area ? Math.min(s.width, area.x + area.width + g.size) : s.width;
+  const top = area ? Math.max(0, area.y - g.size) : 0, bottom = area ? Math.min(s.height, area.y + area.height + g.size) : s.height;
   if (g.type === "square") {
-    for (let x = g.offsetX % g.size; x <= s.width; x += g.size) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, s.height);
+    const firstX = g.offsetX % g.size, firstY = g.offsetY % g.size;
+    const fromX = firstX + Math.max(0, Math.floor((left - firstX) / g.size)) * g.size;
+    const fromY = firstY + Math.max(0, Math.floor((top - firstY) / g.size)) * g.size;
+    for (let x = fromX; x <= right; x += g.size) {
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
     }
-    for (let y = g.offsetY % g.size; y <= s.height; y += g.size) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(s.width, y);
+    for (let y = fromY; y <= bottom; y += g.size) {
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
     }
     if (g.labels && (g.labelMode !== "perimeter" || g.type !== "square"))
-      for (let x = (g.offsetX % g.size) + g.size / 2; x < s.width; x += g.size)
+      for (let x = fromX + g.size / 2; x < right; x += g.size)
         for (
-          let y = (g.offsetY % g.size) + g.size / 2;
-          y < s.height;
+          let y = fromY + g.size / 2;
+          y < bottom;
           y += g.size
         )
           cells.push({ x, y });
   } else {
     const bounds = hexGridBounds(s.width, s.height, g);
+    if (area) {
+      const dx = g.size * (g.type === "hex-flat" ? 1.5 : Math.sqrt(3)), dy = g.size * (g.type === "hex-flat" ? Math.sqrt(3) : 1.5);
+      bounds.minCol = Math.max(bounds.minCol, Math.floor((left - g.offsetX - g.size) / dx) - 2);
+      bounds.maxCol = Math.min(bounds.maxCol, Math.ceil((right - g.offsetX - g.size) / dx) + 2);
+      bounds.minRow = Math.max(bounds.minRow, Math.floor((top - g.offsetY - g.size) / dy) - 2);
+      bounds.maxRow = Math.min(bounds.maxRow, Math.ceil((bottom - g.offsetY - g.size) / dy) + 2);
+    }
     for (let col = bounds.minCol; col <= bounds.maxCol; col++)
       for (let row = bounds.minRow; row <= bounds.maxRow; row++) {
         const q = g.type === "hex-flat" ? col : col - Math.floor(row / 2),
@@ -288,10 +310,17 @@ export function strokeFog(ctx: CanvasRenderingContext2D, stroke: FogStroke) {
   }
 }
 let cachedFog: { key: string; canvas: HTMLCanvasElement } | null = null;
+// The fog layer's key, worked out once per fog object: the board draws every frame of a pan or drag, and writing out
+// every fog stroke each time cost more than drawing them. An edit copies the scene, so changed fog is a new object.
+const fogKeys = new WeakMap<object, string>();
+// One canvas for the stroke being painted, reused: a new map-sized canvas on every pointer move was slow and filled memory.
+let draftCanvas: HTMLCanvasElement | null = null;
 export function fogCanvas(scene: Scene, draft?: FogStroke | null) {
-  const key = JSON.stringify([scene.id, scene.width, scene.height, scene.fog]);
+  let fogKey = fogKeys.get(scene.fog);
+  if (fogKey === undefined) { fogKey = JSON.stringify(scene.fog); fogKeys.set(scene.fog, fogKey); }
+  const key = `${scene.id}|${scene.width}|${scene.height}|${fogKey}`;
   if (!cachedFog || cachedFog.key !== key) {
-    const c = document.createElement("canvas");
+    const c = cachedFog?.canvas.width === scene.width && cachedFog.canvas.height === scene.height ? cachedFog.canvas : document.createElement("canvas");
     c.width = scene.width;
     c.height = scene.height;
     const x = c.getContext("2d")!;
@@ -303,11 +332,13 @@ export function fogCanvas(scene: Scene, draft?: FogStroke | null) {
     cachedFog = { key, canvas: c };
   }
   if (!draft) return cachedFog.canvas;
-  const c = document.createElement("canvas");
-  c.width = scene.width;
-  c.height = scene.height;
+  const c = draftCanvas ?? document.createElement("canvas");
+  draftCanvas = c;
+  if (c.width !== scene.width || c.height !== scene.height) { c.width = scene.width; c.height = scene.height; }
   const x = c.getContext("2d")!;
+  x.globalCompositeOperation = "copy";
   x.drawImage(cachedFog.canvas, 0, 0);
+  x.globalCompositeOperation = "source-over";
   strokeFog(x, draft);
   return c;
 }
@@ -335,7 +366,7 @@ export function renderScene(
     drawMapDrawing(ctx, s.drawing, s.width, s.height, new Set(pieces!.keys()), images);
     drawLightGlow(ctx, s.drawing, s.grid.size, pieces!);
   }
-  drawGrid(ctx, s);
+  drawGrid(ctx, s, options.area);
   if (s.drawing) drawLightDarkness(ctx, s.drawing, s.width, s.height, s.grid.size, !!options.player, pieces!);
   for (const storedEffect of s.effects) {
     if (options.player && !effectVisibleToPlayers(storedEffect, s.tokens)) continue;
@@ -399,6 +430,9 @@ export function renderScene(
   const initials = sceneInitials(s.tokens.filter(t => !t.pieceOf && !(options.player && t.hidden)));
   // Map pieces lie on the floor, under everyone else.
   for (const storedToken of [...s.tokens.filter(t => t.pieceOf), ...s.tokens.filter(t => !t.pieceOf)]) {
+    if (storedToken.hidden && options.player) continue;
+    // Off screen: skipped before working out its look. A map piece's picture can be several squares wide.
+    if (!tokenShows(options.area, storedToken.x, storedToken.y, s.grid.size * Math.max(storedToken.size ?? 1, 1) * (storedToken.pieceOf ? 1 : 0.5))) continue;
     const t = resolvedToken(w, s.id, storedToken);
     if (t.hidden && options.player) continue;
     const r = tokenRadius(t, s.grid),

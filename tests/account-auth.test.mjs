@@ -5,6 +5,7 @@ import ts from 'typescript';
 import {z} from 'zod';
 import {NextRequest,NextResponse} from 'next/server.js';
 import {sessionCookieOptions,rememberCookie,supabaseUrl,supabaseKey} from '../lib/supabase-config.ts';
+import {localRequestRefusal} from '../lib/local-guard.ts';
 const compile=async path=>ts.transpileModule((await readFile(new URL(path,import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,''),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText.replaceAll('export ','');
 test('remembered cookies persist; session cookies expire on browser close; deletion remains explicit',()=>{
  const opts={maxAge:123,expires:new Date(),sameSite:'none'};
@@ -52,7 +53,7 @@ test('password changes need verified Supabase identity',async()=>{
 });
 test('the proxy refreshes session cookies without a second Supabase identity call',async()=>{
  const code=await compile('../proxy.ts');
- const run=async(cookies,auth)=>{let made=0;const proxy=new Function('NextResponse','createServerClient','supabaseUrl','supabaseKey','rememberCookie','sessionCookieOptions',code+';return proxy;')(NextResponse,(url,key,{cookies:jar})=>{made++;return {auth:auth(jar)};},supabaseUrl,supabaseKey,rememberCookie,sessionCookieOptions);
+ const run=async(cookies,auth)=>{let made=0;const proxy=new Function('NextResponse','createServerClient','supabaseUrl','supabaseKey','rememberCookie','sessionCookieOptions','localRequestRefusal',code+';return proxy;')(NextResponse,(url,key,{cookies:jar})=>{made++;return {auth:auth(jar)};},supabaseUrl,supabaseKey,rememberCookie,sessionCookieOptions,localRequestRefusal);
   const request=new NextRequest('https://tools.example/maptable',{headers:{cookie:cookies}});return {response:await proxy(request),made};};
  const signedOut=await run('',()=>({}));assert.equal(signedOut.made,0);assert.equal(signedOut.response.headers.get('cache-control'),'private, no-store');
  let sessions=0;

@@ -1,4 +1,4 @@
-# Builds the Game Master OS portable .exe (docs/GAME_MASTER_OS.md) and attaches it to the run as an artifact.
+# Builds the Game Master OS installer and folder version (docs/GAME_MASTER_OS.md) and attaches them to the run as artifacts.
 # Runs on pushes to the desktop branch and by hand (Actions > Game Master OS > Run workflow). It never deploys.
 name: Game Master OS
 on:
@@ -23,16 +23,16 @@ jobs:
         env:
           GMOS_STANDALONE: "1"
       - run: node desktop/scripts/prepare-server.mjs
-      - name: Package the portable .exe
+      - name: Package the installer (it also leaves the unpacked folder in dist/win-unpacked)
         working-directory: desktop
         run: |
           npm install --no-audit --no-fund
-          npx electron-builder --win portable --publish never
-      - name: Portable .exe (one file; unpacks itself on every start, so it opens slowly)
+          npx electron-builder --win nsis --publish never
+      - name: Installer (recommended; installs once for this Windows user, then opens fast)
         uses: actions/upload-artifact@v4
         with:
-          name: GameMasterOS-exe
-          path: desktop/dist/*.exe
+          name: GameMasterOS-Setup
+          path: desktop/dist/*Setup*.exe
           if-no-files-found: error
           retention-days: 30
       - name: Fast-start folder (unzip once, then run "Game Master OS.exe" inside)

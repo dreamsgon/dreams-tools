@@ -1,14 +1,16 @@
 {
   "name": "game-master-os",
   "productName": "Game Master OS",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Offline desktop build of RPG Tools. See docs/GAME_MASTER_OS.md.",
   "author": "dreamsgon",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "exe": "electron-builder --win portable --publish never"
+    "exe": "electron-builder --win nsis --publish never",
+    "folder": "electron-builder --win dir --publish never",
+    "portable": "electron-builder --win portable --publish never"
   },
   "devDependencies": {
     "electron": "^45.6.1",
@@ -20,7 +22,9 @@
     "directories": { "output": "dist" },
     "files": ["main.cjs", "package.json"],
     "afterPack": "scripts/after-pack.cjs",
-    "win": { "target": ["portable"] },
+    "publish": null,
+    "win": { "target": ["nsis"] },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "GameMasterOS-Setup-${version}.exe", "shortcutName": "Game Master OS", "createDesktopShortcut": true, "createStartMenuShortcut": true, "runAfterFinish": true, "deleteAppDataOnUninstall": false },
     "portable": { "artifactName": "GameMasterOS-${version}.exe", "splashImage": "build/splash.bmp" },
     "linux": { "target": ["dir"] }
   }
