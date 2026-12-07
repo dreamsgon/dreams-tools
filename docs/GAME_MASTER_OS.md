@@ -85,7 +85,8 @@ user (Electron `safeStorage`) in `%APPDATA%\Game Master OS\google-auth.json`. **
 The OAuth client is the person's own, made once in Google Cloud (the window has the steps): a project with the
 Google Drive API turned on, the consent screen (External, with their address as a test user, or published), and an
 OAuth client of type **Desktop app**, whose ID and secret are pasted into the window. While the app is in Testing,
-Google ends its sign-ins after seven days; the window then asks to sign in again. Publishing it avoids that.
+Google ends its sign-ins after seven days; the window then asks to sign in again. Publishing it avoids that. Publishing needs a homepage and a privacy policy link on the consent screen's Branding page: the
+website's `/privacy` page (`app/(tools)/privacy`) is that policy; keep it in step with what the app asks Google for.
 
 **Google Drive for Desktop** (`FolderStore`). Pick a folder that Google's Drive app shows on the computer (usually
 `G:\My Drive`); if it already holds other files (for example My Drive itself), a `Game Master OS sync` folder is made
