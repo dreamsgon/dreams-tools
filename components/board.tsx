@@ -8,7 +8,7 @@ import { sceneInitials } from "@/lib/token-initials";
 import TokenFace from "./token-face";
 import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownToLine, ArrowUpToLine, Check, ClipboardPaste, Copy, CopyPlus, Dices, ExternalLink, FlipHorizontal2, FlipVertical2, Group, Ungroup, Eye, EyeOff, Maximize, Minus, MousePointer2, Pencil, Plus, RotateCcw, RotateCw, Trash2, Upload, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, BookmarkPlus, Check, ClipboardPaste, Copy, CopyPlus, Dices, ExternalLink, FlipHorizontal2, FlipVertical2, Group, Ungroup, Eye, EyeOff, Maximize, Minus, MousePointer2, Pencil, Plus, RotateCcw, RotateCw, Trash2, Upload, X } from "lucide-react";
 import "./context-menu.css";
 import { PAGE_DRAG } from "@/lib/map-notes";
 import type { PointOfInterest } from "@/lib/model";
@@ -124,6 +124,8 @@ type Props = {
   effectWidth: number;
   onView: (view: View) => void;
   onLibraryTokenDrop?: (tokenId: string, point: Point) => void;
+  /** Saves a copy of a map token to the saved tokens in the token gallery: a drop on the open gallery, or the token's menu. */
+  onSaveTokenToGallery?: (tokenId: string) => void;
   onMeasure: (label: string) => void;
   onMeasurementChange?: (points: Point[]) => void;
   /** Moves an AI helper suggested, waiting for the GM's OK: drawn as a dashed token with an arrow. Never shown to players. */
@@ -142,6 +144,12 @@ type Props = {
   /** Map notes: layers drawn over the map in screen space (areas, their cards, drawing a new area). */
   renderOverlay?: (view: { x: number; y: number; scale: number; width: number; height: number }) => ReactNode;
 };
+/** Whether a screen point is over the open token gallery panel (a token dragged off the map onto it is saved there). */
+export function overTokenGallery(x: number, y: number) {
+  if (typeof document === "undefined") return false;
+  return !!document.elementFromPoint(x, y)?.closest(".token-gallery-panel");
+}
+
 export default function Board(p: Props) {
   const [newCrop,setNewCrop]=useState(false);
   const [cropEditing,setCropEditing]=useState(false);
@@ -1367,6 +1375,14 @@ export default function Board(p: Props) {
     setEffectDraft(null);
       return;
     }
+    if (g.kind === "drag" && (drag || g.position) && p.onSaveTokenToGallery && !p.player && p.scene.tokens.some(t => t.id === g.id)
+      && overTokenGallery(e.clientX, e.clientY)) {
+      // Dropped on the open token gallery: save a copy there and leave the token where it was on this map.
+      if (g.measure) setMeasurement([]);
+      p.onSaveTokenToGallery(g.id!);
+      setDrag(null);
+      return;
+    }
     if (g.kind === "drag" && (drag || g.position)) {
       const finalPosition = clamp(tokenDragPosition(g.original!, g.start, clamp(world(screen(e))), p.scene.grid,
         p.scene.tokens.find(t => t.id === g.id)?.size, e.altKey));
@@ -1565,6 +1581,7 @@ export default function Board(p: Props) {
           return <>
             {!p.player && ids.length === 1 && p.sheetCharacterOf?.(id) && menuAction(`Roll from ${p.sheetCharacterOf(id)}’s sheet`, () => p.onRollFromSheet?.(id, { x: contextMenu.x, y: contextMenu.y }), { icon: <Dices size={15} /> })}
             {menuAction(ids.length > 1 ? `Copy ${plural(ids.length)}` : "Copy", () => copySelection(ids), { icon: <Copy size={15} />, shortcut: "Ctrl C" })}
+            {!p.player && p.onSaveTokenToGallery && ids.length === 1 && menuAction("Save to token gallery", () => p.onSaveTokenToGallery?.(id), { icon: <BookmarkPlus size={15} /> })}
             {ids.length > 1 && menuAction(`Duplicate ${plural(ids.length)}`, () => duplicateSelection(ids), { icon: <CopyPlus size={15} />, shortcut: "Ctrl D" })}
             {grouped ? menuAction("Ungroup", () => ungroupSelection([id]), { icon: <Ungroup size={15} />, shortcut: "Ctrl Shift G" })
               : inSelection && menuAction(`Group ${plural(ids.length)}`, () => groupSelection(ids), { icon: <Group size={15} />, shortcut: "Ctrl G" })}

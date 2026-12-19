@@ -51,3 +51,18 @@ export function galleryGroups(folders: Collection[], tokens: Token[], locations:
 
 /** The side a saved Encyclopedia-style role maps to. */
 export const roleSide = { pc: "party", companion: "ally", npc: "neutral", creature: "enemy" } as const satisfies Record<string, TokenSide>;
+
+/**
+ * Saves a copy of a token that is on a map to the saved tokens (the token gallery), filed under `campaignId`, so it
+ * can be dragged onto any other map. Battle state stays behind: condition timers, its attachment and its group.
+ * The map token remembers the copy as its source. Returns the copy, or null when no map holds that token.
+ */
+export function saveMapTokenToGallery(w: Workspace, tokenId: string, campaignId: string | null, newId: string): Token | null {
+  const placed = w.scenes.flatMap(s => s.tokens).find(t => t.id === tokenId);
+  if (!placed) return null;
+  const copy: Token = { ...structuredClone(placed), id: newId, sourceLibraryId: undefined, conditionRounds: undefined, attachedToId: null, groupId: undefined, rosterRole: "library" };
+  w.tokenLibrary.push(copy);
+  placed.sourceLibraryId = copy.id;
+  w.libraryCampaigns[copy.id] = campaignId;
+  return copy;
+}

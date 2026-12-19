@@ -119,7 +119,7 @@ export default function TokenLibrary({ workspace: w, commit, campaignId, armed, 
         </section>;
       })}
       {!tokens.length && <p className="gallery-empty">{narrowed ? "No tokens match." : scope === "campaign" ? "No saved tokens for this campaign yet. Make one below, or switch to All campaigns." : "No saved tokens yet. Make one below."}</p>}
-      <p className="gallery-hint">Click a token, then click the map. Or drag it straight on. Hover a token to edit it or move it to a folder.</p>
+      <p className="gallery-hint">Click a token, then click the map. Or drag it straight on. To keep a token from a map, drag it from the map onto this gallery. Hover a token to edit it or move it to a folder.</p>
       <p role="status" className="gallery-hint">{gesture.message}</p>
       {creating && <form className="gallery-folder-form" onSubmit={e => { e.preventDefault(); if (!folderName.trim()) return; commit(next => { createTokenFolder(next, campaignId, folderName.trim()); }); setCreating(false); setFolderName(""); }}>
         <label>Folder name<input autoFocus required maxLength={120} value={folderName} onChange={e => setFolderName(e.target.value)} /></label>
