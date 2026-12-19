@@ -102,7 +102,7 @@ import "./maptable-token-layout.css";
 import CampaignTokenDefaults from "./campaign-token-defaults";
 import { resolvedToken, SIDE_COLOURS, type TokenSide } from "@/lib/token-defaults";
 import { sceneInitials, tokenInitials } from "@/lib/token-initials";
-import { roleSide } from "@/lib/token-gallery";
+import { roleSide, saveMapTokenToGallery } from "@/lib/token-gallery";
 import { encyclopediaEntryOf, type ArmedToken } from "@/lib/token-arming";
 import TokenSheetRolls from "./token-sheet-rolls";
 import { sheetRollGroups, type SheetRollGroup } from "@/lib/encyclopedia/sheet-rolls";
@@ -1031,6 +1031,16 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
       .catch(e => setNotice(e instanceof Error ? e.message : "Could not add the character."));
   });
   // On a phone the gallery covers the map, so arming a token puts it away to leave the map free to tap.
+  // A copy of a map token goes to the saved tokens in the token gallery, ready to drag onto any other map.
+  const saveTokenToGallery = (id: string) => {
+    const token = scene?.tokens.find(t => t.id === id);
+    if (!token) return;
+    const copyId = uid();
+    commit((w) => { saveMapTokenToGallery(w, id, campaignId, copyId); });
+    setNotice(`Saved ${token.name || "the token"} to the token gallery · drag it onto any map`);
+  };
+  // The gallery is a GM tool: opening it from the player preview goes back to the GM view, as editing does.
+  const openTokenGallery = (open: boolean) => { setTokenGalleryOpen(open); if (open && player) { setPlayer(false); setArmed(null); } };
   const armToken = (a: ArmedToken | null) => { setArmed(a); if (a && window.innerWidth <= 900) setTokenGalleryOpen(false); };
   const disarmPlacement = useCallback(() => setArmed(null), []);
   // Only armed while it can be placed: on a scene, in GM view, with the select tool, and (for a saved token) still in the library.
@@ -1343,7 +1353,7 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
             <button className="mobile-only mobile-menu-button" aria-expanded={mobileHeaderOpen} aria-haspopup="menu" aria-label="Map menu" title="Map menu" onClick={()=>setMobileHeaderOpen(v=>!v)}><MoreHorizontal size={20} aria-hidden="true" /></button>
             <div className="header-actions" data-mobile-open={mobileHeaderOpen} onKeyDown={(e)=>{if(e.key==="Escape"&&mobileHeaderOpen){setMobileHeaderOpen(false);(e.currentTarget.parentElement?.querySelector(".mobile-menu-button") as HTMLElement|null)?.focus();}}}>
               <AppearanceMenu />
-              <button className="header-menu-button" aria-expanded={tokenGalleryOpen} onClick={()=>setTokenGalleryOpen(v=>!v)}><ImagesIcon className="header-menu-icon" size={18} aria-hidden="true" />Token gallery</button>
+              <button className="header-menu-button" aria-expanded={tokenGalleryOpen&&!player} onClick={()=>openTokenGallery(!(tokenGalleryOpen&&!player))}><ImagesIcon className="header-menu-icon" size={18} aria-hidden="true" />Token gallery</button>
               {!member && <button
                 className="icon-button"
                 title="Connections"
@@ -1377,7 +1387,7 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
         <button className="mobile-only mobile-menu-button" aria-expanded={mobileHeaderOpen} aria-haspopup="menu" aria-label="Map menu" title="Map menu" onClick={()=>setMobileHeaderOpen(v=>!v)}><MoreHorizontal size={20} aria-hidden="true" /></button>
         <div className="header-actions" data-mobile-open={mobileHeaderOpen} onKeyDown={(e)=>{if(e.key==="Escape"&&mobileHeaderOpen){setMobileHeaderOpen(false);(e.currentTarget.parentElement?.querySelector(".mobile-menu-button") as HTMLElement|null)?.focus();}}}>
           <AppearanceMenu />
-          <button className="header-menu-button" aria-expanded={tokenGalleryOpen} onClick={()=>setTokenGalleryOpen(v=>!v)}><ImagesIcon className="header-menu-icon" size={18} aria-hidden="true" />Token gallery</button>
+          <button className="header-menu-button" aria-expanded={tokenGalleryOpen&&!player} onClick={()=>openTokenGallery(!(tokenGalleryOpen&&!player))}><ImagesIcon className="header-menu-icon" size={18} aria-hidden="true" />Token gallery</button>
           {!member && <button
             className="icon-button"
             title="Connections"
@@ -1696,7 +1706,7 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
                     <div className="button-row"><button className="primary" onClick={() => addToken(quickSide)}>Add</button><button onClick={() => setQuickOpen(false)}>Cancel</button></div>
                     <small>Leave the name empty for a numbered token. Enemy is picked to start, since most quick tokens are foes. It gets its side&apos;s colour and its initials, and goes on the free square nearest the middle of the map.</small>
                   </div>}
-                  <button className="token-gallery-link" onClick={()=>setTokenGalleryOpen(true)}><LayoutGrid size={16} />Add from the token gallery</button>
+                  <button className="token-gallery-link" onClick={()=>openTokenGallery(true)}><LayoutGrid size={16} />Add from the token gallery</button>
                   {token ? (
                     <TokenOptions key={token.id} request={tokenEditRequest.id===token.id?tokenEditRequest.count:0} onRequestHandled={()=>setTokenEditRequest({id:"",count:0})} onDeselect={()=>setSelected(null)}
                       summary={<><TokenFace token={token} workspace={workspace} campaignId={campaignId} initials={tokenInitialsById.get(token.id)??""} /><span><small>Selected</small><strong>{token.name || "Unnamed token"}</strong></span></>}
@@ -1720,15 +1730,7 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
                           <SaveGalleryStats key={token.id} token={token} workspace={workspace} campaignId={campaignId} commit={commit} save={manualSave}/>
                           <button
                             className="text-button"
-                            onClick={() => {
-                              commit((w) => {
-                                const copy = {...structuredClone(token), id: uid(), sourceLibraryId:undefined, conditionRounds:undefined, attachedToId:null,rosterRole:"library" as const};
-                                w.tokenLibrary.push(copy);
-                                const placed=w.scenes.flatMap(s=>s.tokens).find(t=>t.id===token.id);if(placed)placed.sourceLibraryId=copy.id;
-                                w.libraryCampaigns[copy.id] = campaignId;
-                              });
-                              setNotice("Token saved to your library.");
-                            }}
+                            onClick={() => saveTokenToGallery(token.id)}
                           >
                             Save to token library
                           </button>
@@ -2238,6 +2240,7 @@ function MapAppContent({ navigationScope }: { navigationScope?: string } = {}) {
           <Board
             measureTokenMovement={measureTokenMovement}
             onMeasureTokenMovementChange={changeMeasureTokenMovement}
+            onSaveTokenToGallery={saveTokenToGallery}
             onLibraryTokenDrop={(id,point)=>{
               const entry=encyclopediaEntryOf(id);
               if(entry){loadEncyclopedia().then(raw=>{const c=encyclopediaCharacters(raw).find(c=>c.id===entry);if(!c)throw new Error("That character is no longer in your Wiki.");return addEncyclopediaToken(c,point);}).catch(e=>setNotice(e instanceof Error?e.message:"Could not add the character."));return;}
